@@ -1,0 +1,89 @@
+@implements IDisposable
+@inject AppState State
+@inject NavigationManager Nav
+
+<h1>@Title</h1>
+
+@switch (State.Phase)
+{
+    case JobPhase.Listing:
+        <section class="card">
+            <p class="row"><span class="spinner"></span> <b>Lettura degli elenchi e confronto…</b></p>
+            <p class="muted">Su drive con decine di migliaia di file può volerci qualche minuto. Puoi spostarti in altre schermate.</p>
+            <button class="btn" @onclick="State.Cancel"><span class="ms">stop</span> Annulla</button>
+        </section>
+        break;
+
+    case JobPhase.AwaitingConfirm when State.Result?.PendingVerify is { } plan:
+        <section class="card warn">
+            <h2><span class="ms">download</span> Verifica del contenuto</h2>
+            <p>Per avere la certezza servono <b>@Format.Count(plan.Files) file</b> per un totale di <b>@Format.Bytes(plan.Bytes)</b>
+               (hash @plan.HashType). I file vengono letti in streaming e <b>non vengono salvati</b>.</p>
+            @if (plan.Bytes > 2L << 30)
+            {
+                <p class="muted">Sono molti dati: sul telefono usa il Wi-Fi.</p>
+            }
+            <div class="row gap">
+                <button class="btn primary" @onclick="State.VerifyAsync"><span class="ms">verified</span> Verifica</button>
+                <button class="btn" @onclick="State.SkipVerify">Salta, mostra i risultati</button>
+            </div>
+        </section>
+        break;
+
+    case JobPhase.Verifying:
+        <section class="card">
+            <p class="row"><span class="spinner"></span> <b>Verifica hash in corso…</b></p>
+            @if (State.HashProgress is { } p)
+            {
+                var pct = p.BytesTotal > 0 ? 100.0 * p.BytesDone / p.BytesTotal : 0;
+                <div class="progress"><div style="width:@(pct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))%"></div></div>
+                <p class="muted">@Format.Count(p.FilesDone) di @Format.Count(p.FilesTotal) file · @Format.Bytes(p.BytesDone) di @Format.Bytes(p.BytesTotal)</p>
+                @if (p.Current != null) { <p class="muted ellipsis">@p.Current</p> }
+            }
+            <button class="btn" @onclick="State.Cancel"><span class="ms">stop</span> Interrompi (tieni i risultati parziali)</button>
+        </section>
+        break;
+
+    case JobPhase.Done:
+        <section class="card ok">
+            <p class="row"><span class="ms c-green">check_circle</span> <b>Analisi completata.</b></p>
+            <div class="row gap">
+                <button class="btn primary" @onclick='() => Nav.NavigateTo("risultati")'><span class="ms">fact_check</span> Vedi i risultati</button>
+                <button class="btn" @onclick="State.Reset"><span class="ms">add</span> Nuova analisi</button>
+            </div>
+        </section>
+        break;
+
+    case JobPhase.Failed:
+        <section class="card err-card">
+            <p class="row"><span class="ms">error</span> <b>Si è verificato un errore</b></p>
+            <p>@State.Error</p>
+            <button class="btn" @onclick="State.Reset"><span class="ms">arrow_back</span> Torna indietro</button>
+        </section>
+        break;
+
+    case JobPhase.Cancelled:
+        <section class="card">
+            <p>Analisi annullata.</p>
+            <button class="btn" @onclick="State.Reset"><span class="ms">arrow_back</span> Nuova analisi</button>
+        </section>
+        break;
+}
+
+<details class="card log" open="@(State.Phase is JobPhase.Listing or JobPhase.Failed)">
+    <summary>Dettagli</summary>
+    <pre>@string.Join("\n", State.Log)</pre>
+</details>
+
+@code {
+    protected override void OnInitialized() => State.Changed += OnChanged;
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+    public void Dispose() => State.Changed -= OnChanged;
+
+    private string Title => State.Kind switch
+    {
+        JobKind.Cerca => "Cerca nell'altro drive",
+        JobKind.Confronta => "Confronto cartelle",
+        _ => "Ricerca doppioni",
+    };
+}

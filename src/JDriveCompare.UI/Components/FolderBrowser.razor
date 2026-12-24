@@ -1,0 +1,90 @@
+<div class="modal-back" @onclick="OnClose">
+    <div class="modal" @onclick:stopPropagation="true">
+        <header>
+            <b>Scegli una cartella</b>
+            <button class="btn icon flat" @onclick="OnClose"><span class="ms">close</span></button>
+        </header>
+        <div class="crumbs">
+            <button class="crumb" @onclick='() => Go("")'><span class="ms">@(Source.IsRemote ? "cloud" : "computer")</span> @Source.DisplayName</button>
+            @foreach (var (name, path) in Crumbs())
+            {
+                <span class="ms sep">chevron_right</span>
+                <button class="crumb" @onclick="() => Go(path)">@name</button>
+            }
+        </div>
+        <div class="folder-list">
+            @if (_loading)
+            {
+                <p class="pad"><span class="spinner small"></span> Carico…</p>
+            }
+            else if (_error != null)
+            {
+                <p class="pad err">@_error</p>
+            }
+            else if (_folders.Count == 0)
+            {
+                <p class="pad muted">Nessuna sottocartella.</p>
+            }
+            else
+            {
+                @foreach (var f in _folders)
+                {
+                    <button class="folder" @onclick="() => Go(f.Path)"><span class="ms">folder</span>@f.Name</button>
+                }
+            }
+        </div>
+        <footer>
+            <span class="muted ellipsis">@(_path.Length == 0 ? (Source.IsRemote ? "Tutto il drive" : "—") : _path)</span>
+            <button class="btn primary" disabled="@(!Source.IsRemote && _path.Length == 0)" @onclick="() => OnPicked.InvokeAsync(_path)">
+                <span class="ms">check</span> Usa questa cartella
+            </button>
+        </footer>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IFileSource Source { get; set; } = null!;
+    [Parameter] public string? StartPath { get; set; }
+    [Parameter] public EventCallback<string> OnPicked { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string _path = "";
+    private List<FolderEntry> _folders = [];
+    private bool _loading;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => Go(StartPath ?? "");
+
+    private bool IsLocal => !Source.IsRemote;
+
+    private IEnumerable<(string Name, string Path)> Crumbs()
+    {
+        if (_path.Length == 0) yield break;
+        if (IsLocal)
+        {
+            // percorso locale Windows: C:\a\b
+            var parts = _path.TrimEnd('\\').Split('\\');
+            var acc = "";
+            foreach (var p in parts)
+            {
+                acc = acc.Length == 0 ? p + "\\" : System.IO.Path.Combine(acc, p);
+                yield return (p, acc);
+            }
+            yield break;
+        }
+        var segs = _path.Split('/');
+        for (int i = 0; i < segs.Length; i++)
+            yield return (segs[i], string.Join('/', segs.Take(i + 1)));
+    }
+
+    private async Task Go(string path)
+    {
+        _loading = true;
+        _error = null;
+        _path = IsLocal ? path : PathUtil.Normalize(path);
+        StateHasChanged();
+        try { _folders = (await Source.ListFoldersAsync(_path, default)).ToList(); }
+        catch (Exception ex) { _error = ex.Message; _folders = []; }
+        _loading = false;
+    }
+}

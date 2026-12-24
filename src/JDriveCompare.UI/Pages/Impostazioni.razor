@@ -1,0 +1,235 @@
+@page "/impostazioni"
+@using JDriveCompare.Core.Auth
+@using JDriveCompare.Core.Update
+@inject AppState State
+@inject IPlatform Platform
+
+<h1>Impostazioni</h1>
+
+@if (Platform.UsesRclone)
+{
+    <section class="card">
+        <h2><span class="ms">terminal</span> rclone</h2>
+        <p class="muted">Su Windows l'app usa rclone e i remote che hai già configurato (es. <code>gdrive</code>, <code>onedrive</code>).</p>
+        <div class="field">
+            <label>Percorso di rclone.exe</label>
+            <input @bind="S.RclonePath" placeholder="rclone (se è nel PATH) oppure C:\rclone\rclone.exe" />
+        </div>
+        <div class="field">
+            <label>File di configurazione (facoltativo)</label>
+            <input @bind="S.RcloneConfig" placeholder="vuoto = configurazione predefinita" />
+        </div>
+        <div class="row gap wrap">
+            <button class="btn primary" @onclick="SaveAndCheck"><span class="ms">save</span> Salva e verifica</button>
+            <button class="btn" @onclick="OpenRcloneConfig"><span class="ms">add_link</span> Aggiungi un drive (rclone config)</button>
+        </div>
+        @if (_rcloneStatus != null) { <p class="@(_rcloneOk ? "" : "err")">@_rcloneStatus</p> }
+        @if (_sources.Count > 0)
+        {
+            <div class="chips">@foreach (var s in _sources) { <span class="chip"><span class="ms">@s.Icon</span>@s.Label</span> }</div>
+        }
+        <details>
+            <summary>Come collegare Google Drive e OneDrive</summary>
+            <ol>
+                <li>Premi «Aggiungi un drive»: si apre una finestra di rclone.</li>
+                <li>Digita <code>n</code>, nome <code>gdrive</code>, tipo <code>drive</code>, ambito <code>2</code> (sola lettura), poi accedi con Google nel browser.</li>
+                <li>Di nuovo <code>n</code>, nome <code>onedrive</code>, tipo <code>onedrive</code>, regione <code>global</code>, accedi con Microsoft e scegli «OneDrive Personal».</li>
+                <li>Chiudi la finestra e premi «Salva e verifica».</li>
+            </ol>
+        </details>
+    </section>
+}
+else
+{
+    <section class="card">
+        <h2><span class="ms">account_circle</span> Account</h2>
+        @foreach (var a in Platform.Accounts)
+        {
+            <div class="account">
+                <span class="ms big">@a.Icon</span>
+                <div class="grow">
+                    <b>@a.Name</b><br />
+                    <small class="muted">@(_signed.GetValueOrDefault(a.Key) ? (a.Auth.AccountName ?? "Collegato") : a.Auth.IsConfigured ? "Non collegato" : "Manca il client ID")</small>
+                </div>
+                @if (_busy == a.Key)
+                {
+                    <span class="spinner small"></span>
+                }
+                else if (_signed.GetValueOrDefault(a.Key))
+                {
+                    <button class="btn" @onclick="() => SignOut(a)">Esci</button>
+                }
+                else
+                {
+                    <button class="btn primary" disabled="@(!a.Auth.IsConfigured)" @onclick="() => SignIn(a)">Accedi</button>
+                }
+            </div>
+        }
+        @if (_authError != null) { <p class="err">@_authError</p> }
+    </section>
+
+    <section class="card">
+        <h2><span class="ms">key</span> Registrazioni delle app</h2>
+        <div class="field">
+            <label>Microsoft – ID applicazione (client)</label>
+            <input @bind="S.MicrosoftClientId" placeholder="00000000-0000-0000-0000-000000000000" />
+            <small class="muted">URI di reindirizzamento da registrare: <code>@OAuthProvider.MicrosoftRedirect</code> (piattaforma «Applicazioni per dispositivi mobili e desktop»).</small>
+        </div>
+        <div class="field">
+            <label>Tipo di account Microsoft</label>
+            <select @bind="S.MicrosoftTenant">
+                <option value="consumers">Solo account personali (OneDrive Personal)</option>
+                <option value="common">Personali e aziendali</option>
+            </select>
+        </div>
+        <div class="field">
+            <label>Google – Client ID (tipo iOS)</label>
+            <input @bind="S.GoogleClientId" placeholder="…apps.googleusercontent.com" />
+            <small class="muted">Ambito richiesto: drive.readonly. Il client ID deve essere anche quello compilato nell'APK, altrimenti il ritorno dal login non arriva all'app.</small>
+        </div>
+        <button class="btn primary" @onclick="Save"><span class="ms">save</span> Salva</button>
+    </section>
+}
+
+<section class="card">
+    <h2><span class="ms">tune</span> Generale</h2>
+    <div class="grid2">
+        <div class="field">
+            <label>Tema</label>
+            <select @bind="S.Theme" @bind:after="Save">
+                <option value="auto">Come il sistema</option>
+                <option value="chiaro">Chiaro</option>
+                <option value="scuro">Scuro</option>
+            </select>
+        </div>
+        <div class="field">
+            <label>Tolleranza sulle date (secondi)</label>
+            <input type="number" min="0" @bind="S.DateToleranceSeconds" @bind:after="Save" />
+        </div>
+    </div>
+</section>
+
+<section class="card">
+    <h2><span class="ms">info</span> Informazioni</h2>
+    <p>JDriveCompare <b>@Platform.AppVersion</b> (build @Platform.AppBuild) · @Platform.Name</p>
+    <div class="row gap wrap">
+        @if (Platform.Updates != null)
+        {
+            <button class="btn" disabled="@_checking" @onclick="CheckUpdates"><span class="ms">system_update</span> Controlla aggiornamenti</button>
+        }
+        <button class="btn" @onclick="() => Platform.OpenUrlAsync(Links.Guide)"><span class="ms">menu_book</span> Guida</button>
+        <button class="btn" @onclick="() => Platform.OpenUrlAsync(Links.Privacy)"><span class="ms">shield</span> Privacy</button>
+    </div>
+    @if (_update != null)
+    {
+        <p>@_update.Message</p>
+        @if (_update.Status == UpdateCheckStatus.Available)
+        {
+            @if (!string.IsNullOrWhiteSpace(_update.Manifest!.Notes)) { <p class="muted">@_update.Manifest.Notes</p> }
+            @if (_dl != null)
+            {
+                <div class="progress"><div style="width:@((_dl.Value * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture))%"></div></div>
+                <button class="btn" @onclick="() => _dlCts?.Cancel()">Annulla</button>
+            }
+            else
+            {
+                <button class="btn primary" @onclick="Install"><span class="ms">download</span> Scarica e installa @_update.Manifest.Version</button>
+            }
+        }
+    }
+</section>
+
+@code {
+    private AppSettings S => State.Settings.Current;
+    private string? _rcloneStatus, _authError, _busy;
+    private bool _rcloneOk, _checking;
+    private List<SourceOption> _sources = [];
+    private readonly Dictionary<string, bool> _signed = new();
+    private UpdateCheckResult? _update;
+    private double? _dl;
+    private CancellationTokenSource? _dlCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Platform.UsesRclone) await CheckRclone();
+        else await RefreshAccounts();
+    }
+
+    private async Task RefreshAccounts()
+    {
+        foreach (var a in Platform.Accounts) _signed[a.Key] = await a.Auth.IsSignedInAsync();
+    }
+
+    private void Save()
+    {
+        State.Settings.Save();
+        Platform.SettingsChanged();
+    }
+
+    private async Task SaveAndCheck()
+    {
+        Save();
+        await CheckRclone();
+    }
+
+    private async Task CheckRclone()
+    {
+        _rcloneStatus = "Controllo rclone…";
+        StateHasChanged();
+        try
+        {
+            _rcloneStatus = await Platform.RcloneStatusAsync(default);
+            _sources = (await Platform.GetSourcesAsync(default)).ToList();
+            _rcloneOk = true;
+        }
+        catch (Exception ex) { _rcloneStatus = ex.Message; _rcloneOk = false; _sources = []; }
+    }
+
+    private async Task OpenRcloneConfig()
+    {
+        try { await Platform.OpenUrlAsync("rclone:config"); }
+        catch (Exception ex) { _rcloneStatus = ex.Message; _rcloneOk = false; }
+    }
+
+    private async Task SignIn(CloudAccount a)
+    {
+        _busy = a.Key; _authError = null;
+        try
+        {
+            Save();
+            await a.Auth.SignInAsync(default);
+            if (a.Source is OneDriveGraphSource od)
+                try { a.Auth.SetAccountName(await od.GetAccountNameAsync(default)); } catch { }
+        }
+        catch (TaskCanceledException) { _authError = "Accesso annullato."; }
+        catch (Exception ex) { _authError = ex.Message; }
+        _busy = null;
+        await RefreshAccounts();
+    }
+
+    private async Task SignOut(CloudAccount a)
+    {
+        await a.Auth.SignOutAsync();
+        await RefreshAccounts();
+    }
+
+    private async Task CheckUpdates()
+    {
+        _checking = true;
+        _update = await Platform.Updates!.CheckAsync(Platform.AppBuild, default);
+        _checking = false;
+    }
+
+    private async Task Install()
+    {
+        _dlCts = new CancellationTokenSource();
+        _dl = 0;
+        try
+        {
+            await Platform.InstallUpdateAsync(_update!.Manifest!, new Progress<double>(p => { _dl = p; InvokeAsync(StateHasChanged); }), _dlCts.Token);
+        }
+        catch (OperationCanceledException) { _update = _update! with { Message = "Download annullato." }; }
+        catch (Exception ex) { _update = _update! with { Message = ex.Message }; }
+        _dl = null;
+    }
+}

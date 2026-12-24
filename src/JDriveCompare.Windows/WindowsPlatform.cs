@@ -1,0 +1,86 @@
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using JDriveCompare.Core;
+using JDriveCompare.Core.Sources;
+using JDriveCompare.Core.Update;
+using JDriveCompare.UI.Services;
+
+namespace JDriveCompare.Windows;
+
+/// <summary>Windows: le sorgenti sono i remote di rclone più le cartelle locali.</summary>
+public sealed class WindowsPlatform : IPlatform
+{
+    private readonly SettingsStore _settings;
+    private RcloneRunner _rc;
+
+    public WindowsPlatform(SettingsStore settings, string dataDir)
+    {
+        _settings = settings;
+        DataDir = dataDir;
+        _rc = CreateRunner();
+    }
+
+    public string Name => "Windows";
+    public bool UsesRclone => true;
+    public string AppVersion { get; } = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
+    public int AppBuild { get; } = Assembly.GetExecutingAssembly().GetName().Version?.Revision ?? 0;
+    public string DataDir { get; }
+    public IReadOnlyList<CloudAccount> Accounts => [];
+    public UpdateClient? Updates => null;
+
+    private RcloneRunner CreateRunner()
+    {
+        var path = _settings.Current.RclonePath;
+        if (string.IsNullOrWhiteSpace(path) || path == "rclone")
+        {
+            // rclone.exe accanto all'app ha la precedenza sul PATH
+            var local = Path.Combine(AppContext.BaseDirectory, "rclone.exe");
+            path = File.Exists(local) ? local : "rclone";
+        }
+        return new RcloneRunner(path, _settings.Current.RcloneConfig);
+    }
+
+    public void SettingsChanged() => _rc = CreateRunner();
+
+    public async Task<IReadOnlyList<SourceOption>> GetSourcesAsync(CancellationToken ct)
+    {
+        var remotes = await _rc.ListRemotesAsync(ct);
+        var res = remotes.Select(r => new SourceOption(new RcloneSource(_rc, r.Name, r.Type),
+                $"{r.Name}  ({r.Description})",
+                r.Type switch { "drive" => "add_to_drive", "onedrive" => "cloud", _ => "cloud_circle" },
+                r.Type == "drive" ? "Google Drive: hash MD5." : r.Type == "onedrive" ? "OneDrive: hash QuickXor." : null))
+            .ToList();
+        res.Add(new SourceOption(new RcloneSource(_rc, null), "Cartella del PC", "computer",
+            "Una cartella sul disco, ad esempio un'esportazione di Google Takeout estratta."));
+        return res;
+    }
+
+    public Task<string> RcloneStatusAsync(CancellationToken ct) => _rc.VersionAsync(ct)
+        .ContinueWith(t => t.IsFaulted ? throw t.Exception!.InnerException! : $"{t.Result} — percorso: {_rc.Exe}", ct);
+
+    public async Task<string> SaveFileAsync(string fileName, byte[] content, string mime)
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "JDriveCompare");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, fileName);
+        await File.WriteAllBytesAsync(path, content);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        return $"Salvato in {path}";
+    }
+
+    public Task OpenUrlAsync(string url)
+    {
+        if (url == "rclone:config")
+        {
+            // apre una console con la configurazione guidata di rclone
+            var cfg = string.IsNullOrWhiteSpace(_settings.Current.RcloneConfig) ? "" : $" --config \"{_settings.Current.RcloneConfig}\"";
+            Process.Start(new ProcessStartInfo("cmd.exe", $"/k \"\"{_rc.Exe}\" config{cfg}\"") { UseShellExecute = true });
+        }
+        else Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        return Task.CompletedTask;
+    }
+
+    public Task InstallUpdateAsync(UpdateManifest manifest, IProgress<double> progress, CancellationToken ct) =>
+        throw new NotSupportedException();
+}

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JDriveCompare – Guida</title>
+<link rel="icon" href="icon.png">
+<style>
+body{font-family:Segoe UI,Roboto,system-ui,sans-serif;max-width:820px;margin:0 auto;padding:24px;color:#1c2330;line-height:1.55}
+h1{display:flex;align-items:center;gap:12px}h1 img{width:48px;height:48px}
+h2{margin-top:32px;border-bottom:2px solid #e3e7ee;padding-bottom:4px}
+code{background:#eef1f6;padding:1px 5px;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid #dde2ea;padding:6px 8px;text-align:left}th{background:#f4f6fa}
+.note{background:#fef7e0;padding:10px 14px;border-radius:10px}
+a.btn{display:inline-block;background:#1a73e8;color:#fff;padding:10px 18px;border-radius:22px;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<h1><img src="icon.png" alt=""> JDriveCompare</h1>
+<p>Confronta Google Drive, OneDrive e le cartelle del PC: controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. <b>L'app legge soltanto</b>: non cancella, non sposta e non modifica nulla.</p>
+<p><a class="btn" href="update/latest.json">Ultima versione Android (manifest)</a></p>
+
+<h2>Le tre analisi</h2>
+<table>
+<tr><th>Analisi</th><th>A cosa serve</th></tr>
+<tr><td><b>Cerca nell'altro drive</b></td><td>Per ogni file della sorgente dice se esiste in qualunque cartella della destinazione, anche rinominato.</td></tr>
+<tr><td><b>Confronta due cartelle</b></td><td>Confronto file per file sullo stesso percorso relativo.</td></tr>
+<tr><td><b>Trova doppioni</b></td><td>Copie dello stesso file dentro un drive e spazio recuperabile.</td></tr>
+</table>
+
+<h2>Come decide se due file sono uguali</h2>
+<table>
+<tr><th>Esito</th><th>Significato</th><th>Cancellabile?</th></tr>
+<tr><td>Identico (hash verificato)</td><td>Contenuto identico byte per byte</td><td>Sì</td></tr>
+<tr><td>Quasi certo / Probabile</td><td>Stesso nome e dimensione (e data)</td><td>Dopo la verifica</td></tr>
+<tr><td>Possibile file rinominato</td><td>Nome diverso, stessa dimensione e data</td><td>Dopo la verifica</td></tr>
+<tr><td>Stesso nome, dimensione diversa</td><td>Foto compressa o modificata</td><td>No</td></tr>
+<tr><td>Contenuto diverso</td><td>Stesso nome e dimensione ma hash diverso</td><td>No</td></tr>
+<tr><td>Mancante</td><td>Non trovato</td><td>No: copialo prima</td></tr>
+</table>
+<p>Google Drive calcola l'hash MD5, OneDrive il QuickXor: non sono confrontabili tra loro. Con <b>Verifica il contenuto</b> l'app legge in streaming solo i file di Google che hanno un candidato della stessa dimensione su OneDrive e ne calcola il QuickXor. Due cartelle entrambe su OneDrive (per esempio Takeout e Rullino) si confrontano con l'hash <b>senza scaricare nulla</b>.</p>
+
+<h2>Windows</h2>
+<ol>
+<li>Estrai lo zip in una cartella, per esempio <code>C:\Programmi\JDriveCompare</code>, e avvia <code>JDriveCompare.exe</code>.</li>
+<li>Serve rclone: copia <code>rclone.exe</code> accanto a <code>JDriveCompare.exe</code> oppure indicane il percorso nelle Impostazioni.</li>
+<li>In Impostazioni premi «Aggiungi un drive» e crea i remote <code>gdrive</code> (tipo <code>drive</code>, ambito sola lettura) e <code>onedrive</code> (tipo <code>onedrive</code>).</li>
+</ol>
+<p>L'interfaccia usa WebView2, già presente in Windows 10 e 11 aggiornati.</p>
+
+<h2>Android</h2>
+<ol>
+<li>Installa l'APK e consenti «Installa app sconosciute» quando richiesto.</li>
+<li>Impostazioni → inserisci il client ID Microsoft (e quello Google se vuoi Google Drive) → Accedi.</li>
+<li>Gli aggiornamenti arrivano dall'app stessa (Impostazioni → Controlla aggiornamenti).</li>
+</ol>
+<p class="note">Al primo accesso Google può mostrare «App non verificata»: tocca <b>Avanzate → Vai a JDriveCompare</b>. È normale per un'app personale.</p>
+
+<h2>Registrazioni (una volta sola)</h2>
+<p><b>Microsoft Entra</b>: registrazione con account Microsoft personali, piattaforma «Applicazioni per dispositivi mobili e desktop», URI di reindirizzamento <code>jdrivecompare://auth</code>, autorizzazioni delegate <code>Files.Read</code>, <code>User.Read</code>, <code>offline_access</code>.</p>
+<p><b>Google Cloud</b>: API Google Drive abilitata, client OAuth di tipo iOS, ambito <code>drive.readonly</code> nella schermata di consenso, app «In produzione».</p>
+
+<h2>Strategia consigliata per le foto</h2>
+<ol>
+<li>Backup automatico di foto e video con l'app OneDrive sul telefono.</li>
+<li>Esportazione di Google Foto con Google Takeout, estratta (non i .zip).</li>
+<li><b>Cerca</b>: sorgente la cartella Takeout, destinazione OneDrive, solo foto e video, con verifica.</li>
+<li>Copia su OneDrive i file «Mancanti», poi ripeti finché non ne restano.</li>
+<li>Disattiva il backup di Google Foto, cancella da Google Foto e svuota il cestino.</li>
+<li><b>Trova doppioni</b> su OneDrive per togliere le copie in più (es. Takeout + Rullino).</li>
+</ol>
+
+<p><a href="privacy.html">Informativa privacy</a></p>
+</body>
+</html>

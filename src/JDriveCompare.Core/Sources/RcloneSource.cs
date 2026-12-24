@@ -1,0 +1,246 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using JDriveCompare.Core.Hashing;
+using JDriveCompare.Core.Models;
+
+namespace JDriveCompare.Core.Sources;
+
+public sealed record RcloneRemote(string Name, string Type)
+{
+    public string Description => Type switch
+    {
+        "drive" => "Google Drive",
+        "onedrive" => "OneDrive",
+        "local" => "Cartella locale",
+        "alias" => "Alias",
+        _ => Type,
+    };
+}
+
+/// <summary>
+/// Sorgente basata su rclone (Windows). remote = nome del remote configurato (es. "gdrive"),
+/// oppure null per una cartella locale del PC.
+/// </summary>
+public sealed class RcloneSource : IFileSource
+{
+    private readonly RcloneRunner _rc;
+    private readonly string? _remote;
+
+    public RcloneSource(RcloneRunner runner, string? remote, string? type = null)
+    {
+        _rc = runner;
+        _remote = string.IsNullOrWhiteSpace(remote) ? null : remote.TrimEnd(':');
+        RemoteType = type;
+    }
+
+    public string? RemoteType { get; }
+    public string Id => _remote == null ? "local" : "rclone:" + _remote;
+    public string DisplayName => _remote ?? "Cartella locale";
+    public bool IsRemote => _remote != null;
+
+    public string Target(string root)
+    {
+        if (_remote != null) return $"{_remote}:{PathUtil.Normalize(root)}";
+        if (string.IsNullOrWhiteSpace(root)) return ".";
+        var t = root.Trim();
+        // "D:" senza barra è la cartella corrente dell'unità, non la radice
+        if (t.Length >= 2 && t[1] == ':' && t.TrimEnd('\\', '/').Length == 2) return t[..2] + "\\";
+        return t.TrimEnd('\\', '/');
+    }
+
+    public string DisplayPath(string root) => _remote == null ? root : Target(root);
+
+    public async Task<IReadOnlyList<FolderEntry>> ListFoldersAsync(string path, CancellationToken ct)
+    {
+        if (_remote == null)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return DriveInfo.GetDrives().Where(d => d.IsReady)
+                    .Select(d => new FolderEntry(d.RootDirectory.FullName, d.Name)).ToList();
+            return Directory.EnumerateDirectories(path).Select(d => new FolderEntry(d, System.IO.Path.GetFileName(d)))
+                .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+        var txt = await _rc.RunAsync(["lsf", "--dirs-only", Target(path)], ct);
+        return txt.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.TrimEnd('\r', '/'))
+            .Select(n => new FolderEntry(PathUtil.Combine(path, n), n))
+            .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    public async Task<List<FileEntry>> ListFilesAsync(string root, IProgress<string>? progress, CancellationToken ct)
+    {
+        progress?.Report($"rclone: leggo l'elenco di {DisplayPath(root)} (su drive grandi può richiedere minuti)…");
+        var args = new List<string> { "lsjson", "-R", "--files-only", "--no-mimetype" };
+        if (_remote != null) args.AddRange(["--hash", "--fast-list"]);
+        args.Add(Target(root));
+        var json = await _rc.RunAsync(args, ct);
+        return ParseLsjson(json);
+    }
+
+    internal static List<FileEntry> ParseLsjson(string json)
+    {
+        using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "[]" : json);
+        var res = new List<FileEntry>();
+        foreach (var d in doc.RootElement.EnumerateArray())
+        {
+            if (d.TryGetProperty("IsDir", out var isDir) && isDir.GetBoolean()) continue;
+            var e = new FileEntry
+            {
+                Path = d.GetProperty("Path").GetString()!,
+                Size = d.TryGetProperty("Size", out var s) ? s.GetInt64() : 0,
+                ModTime = d.TryGetProperty("ModTime", out var mt) && DateTimeOffset.TryParse(mt.GetString(), out var dt) ? dt : null,
+                Id = d.TryGetProperty("ID", out var id) ? id.GetString() : null,
+            };
+            if (d.TryGetProperty("Hashes", out var hs) && hs.ValueKind == JsonValueKind.Object)
+                foreach (var h in hs.EnumerateObject())
+                    if (h.Value.GetString() is { Length: > 0 } v)
+                        e.Hashes[h.Name.ToLowerInvariant()] = v.ToLowerInvariant();
+            res.Add(e);
+        }
+        return res;
+    }
+
+    public async Task<Dictionary<FileEntry, string>> ComputeHashesAsync(string root, IReadOnlyList<FileEntry> files,
+        string hashType, IProgress<HashProgress>? progress, CancellationToken ct)
+    {
+        var res = new Dictionary<FileEntry, string>(ReferenceEqualityComparer.Instance);
+        // rclone identifica i file per percorso: i percorsi duplicati (possibili su Google Drive) sono ambigui e restano esclusi
+        var byPath = files.GroupBy(f => f.Path).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First());
+        files = byPath.Values.ToList();
+        long total = files.Sum(f => f.Size), done = 0;
+        int n = 0;
+        // a blocchi, così l'interfaccia può mostrare l'avanzamento
+        foreach (var chunk in files.Chunk(40))
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(new HashProgress(n, files.Count, done, total, chunk[0].Path));
+            var list = System.IO.Path.GetTempFileName();
+            await File.WriteAllLinesAsync(list, chunk.Select(f => f.Path), new UTF8Encoding(false), ct);
+            try
+            {
+                var args = new List<string> { "hashsum", hashType, "--files-from-raw", list, "--checkers", "8" };
+                if (_remote != null) args.Add("--download");
+                args.Add(Target(root));
+                var txt = await _rc.RunAsync(args, ct, allowFail: true);
+                foreach (var (path, h) in ParseHashsum(txt))
+                    if (byPath.TryGetValue(path, out var fe)) res[fe] = h;
+            }
+            finally { File.Delete(list); }
+            n += chunk.Length;
+            done += chunk.Sum(f => f.Size);
+            progress?.Report(new HashProgress(n, files.Count, done, total, null));
+        }
+        return res;
+    }
+
+    internal static IEnumerable<(string Path, string Hash)> ParseHashsum(string txt)
+    {
+        foreach (var line in txt.Split('\n'))
+        {
+            var l = line.TrimEnd('\r');
+            var i = l.IndexOf("  ", StringComparison.Ordinal);
+            if (i <= 0) continue;
+            var h = l[..i].Trim();
+            if (h.Length == 0 || h.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase) || h == "UNSUPPORTED") continue;
+            yield return (l[(i + 2)..], h.ToLowerInvariant());
+        }
+    }
+
+    public async Task<Stream?> OpenReadAsync(string root, FileEntry file, CancellationToken ct)
+    {
+        if (_remote == null) return File.OpenRead(System.IO.Path.Combine(Target(root), file.Path));
+        var bytes = await _rc.RunBytesAsync(["cat", Target(PathUtil.Combine(root, file.Path))], ct);
+        return new MemoryStream(bytes);
+    }
+}
+
+/// <summary>Esegue rclone come processo esterno.</summary>
+public sealed class RcloneRunner(string exe, string? configPath = null)
+{
+    public string Exe { get; } = exe;
+
+    private ProcessStartInfo Psi(IEnumerable<string> args)
+    {
+        var psi = new ProcessStartInfo(Exe)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        if (!string.IsNullOrWhiteSpace(configPath)) { psi.ArgumentList.Add("--config"); psi.ArgumentList.Add(configPath); }
+        return psi;
+    }
+
+    public async Task<string> RunAsync(IEnumerable<string> args, CancellationToken ct, bool allowFail = false)
+    {
+        using var p = Start(args);
+        var outTask = p.StandardOutput.ReadToEndAsync(ct);
+        var errTask = p.StandardError.ReadToEndAsync(ct);
+        await WaitAsync(p, ct);
+        var output = await outTask;
+        var err = await errTask;
+        if (p.ExitCode != 0 && !allowFail)
+            throw new InvalidOperationException("Errore di rclone: " + CleanErr(err));
+        return output;
+    }
+
+    public async Task<byte[]> RunBytesAsync(IEnumerable<string> args, CancellationToken ct)
+    {
+        using var p = Start(args);
+        using var ms = new MemoryStream();
+        var errTask = p.StandardError.ReadToEndAsync(ct);
+        try { await p.StandardOutput.BaseStream.CopyToAsync(ms, ct); }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(true); } catch { }
+            throw;
+        }
+        await WaitAsync(p, ct);
+        if (p.ExitCode != 0) throw new InvalidOperationException("Errore di rclone: " + CleanErr(await errTask));
+        return ms.ToArray();
+    }
+
+    private Process Start(IEnumerable<string> args)
+    {
+        try { return Process.Start(Psi(args))!; }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            throw new InvalidOperationException(
+                $"rclone non trovato ('{Exe}'). Scarica rclone.exe da rclone.org e indicane il percorso nelle Impostazioni.");
+        }
+    }
+
+    private static async Task WaitAsync(Process p, CancellationToken ct)
+    {
+        try { await p.WaitForExitAsync(ct); }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(true); } catch { }
+            throw;
+        }
+    }
+
+    private static string CleanErr(string err) => string.Join("\n",
+        err.Split('\n').Where(l => !l.Contains("NOTICE: Config file", StringComparison.Ordinal))).Trim();
+
+    public async Task<List<RcloneRemote>> ListRemotesAsync(CancellationToken ct)
+    {
+        var txt = await RunAsync(["listremotes", "--long"], ct);
+        return txt.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim().Split(':', 2))
+            .Where(p => p.Length == 2)
+            .Select(p => new RcloneRemote(p[0].Trim(), p[1].Trim()))
+            .ToList();
+    }
+
+    public async Task<string> VersionAsync(CancellationToken ct)
+    {
+        var txt = await RunAsync(["version"], ct);
+        return txt.Split('\n').FirstOrDefault()?.Trim() ?? "";
+    }
+}

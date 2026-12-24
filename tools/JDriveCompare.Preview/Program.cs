@@ -1,0 +1,120 @@
+using System.Text;
+using JDriveCompare.Core;
+using JDriveCompare.Core.Analysis;
+using JDriveCompare.Core.Hashing;
+using JDriveCompare.Core.Models;
+using JDriveCompare.Core.Sources;
+using JDriveCompare.Core.Update;
+using JDriveCompare.UI.Services;
+
+// Anteprima dell'interfaccia con dati finti, per le schermate con Playwright.
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+var settings = new SettingsStore(Path.Combine(Path.GetTempPath(), "jdc-preview", "impostazioni.json"));
+if (Environment.GetEnvironmentVariable("PREVIEW_THEME") is { } th) settings.Current.Theme = th;
+var platform = new PreviewPlatform(Environment.GetEnvironmentVariable("PREVIEW_PLATFORM") ?? "windows");
+var state = new AppState(settings);
+builder.Services.AddSingleton(settings);
+builder.Services.AddSingleton(state);
+builder.Services.AddSingleton<IPlatform>(platform);
+var app = builder.Build();
+app.UseStaticFiles();
+app.UseAntiforgery();
+app.MapStaticAssets();
+app.MapRazorComponents<JDriveCompare.Preview.Components.App>().AddInteractiveServerRenderMode().AddAdditionalAssemblies(typeof(JDriveCompare.UI.Routes).Assembly);
+
+// risultato di esempio
+var mode = Environment.GetEnvironmentVariable("PREVIEW_RESULT") ?? "cerca";
+var srcs = await platform.GetSourcesAsync(default);
+var o = new AnalysisOptions { MediaOnly = true };
+if (mode == "doppioni") await state.StartAsync(JobKind.Doppioni, new Location(srcs[1].Source, ""), null, o);
+else if (mode == "confronta") await state.StartAsync(JobKind.Confronta, new Location(srcs[0].Source, "Foto"), new Location(srcs[1].Source, "Immagini"), o);
+else
+{
+    await state.StartAsync(JobKind.Cerca, new Location(srcs[0].Source, "Foto"), new Location(srcs[1].Source, ""), new AnalysisOptions { MediaOnly = true, Verify = true });
+    if (Environment.GetEnvironmentVariable("PREVIEW_CONFIRM") != "1") await state.VerifyAsync();
+}
+if (Environment.GetEnvironmentVariable("PREVIEW_KEEPJOB") != "1" && state.Phase == JobPhase.Done) state.Reset();
+app.Run();
+
+sealed class PreviewPlatform(string kind) : IPlatform
+{
+    private readonly List<SourceOption> _sources = Build();
+
+    private static List<SourceOption> Build()
+    {
+        var t = new DateTimeOffset(2024, 6, 2, 9, 30, 0, TimeSpan.Zero);
+        var g = new MemSource("gdrive", "Google Drive", "md5");
+        var od = new MemSource("onedrive", "OneDrive", "quickxor");
+        var rnd = new Random(4);
+        for (int i = 0; i < 60; i++)
+        {
+            var data = new byte[rnd.Next(200_000, 9_000_000) / 1000];
+            rnd.NextBytes(data);
+            var name = i % 7 == 0 ? $"VID_2024{i:0000}.mp4" : $"IMG_2024{i:0000}.jpg";
+            long fake = data.Length * 1000L;
+            g.Add($"Foto/2024/{name}", data, fake, t.AddHours(i));
+            if (i % 5 == 1) continue;                                   // mancanti
+            if (i % 9 == 2) { od.Add($"Immagini/Rullino/2024_{i}.jpg", data, fake, t.AddHours(i)); continue; } // rinominati
+            var d2 = i % 11 == 3 ? data.Select((b, k) => k == 0 ? (byte)(b ^ 1) : b).ToArray() : data;
+            od.Add($"Immagini/Rullino/{name}", d2, fake, t.AddHours(i).AddSeconds(5));
+            if (i % 4 == 0) od.Add($"Takeout/Google Foto/Foto del 2024/{name}", data, fake, t.AddHours(i));
+        }
+        return
+        [
+            new SourceOption(g, "gdrive  (Google Drive)", "add_to_drive", "Google Drive: hash MD5."),
+            new SourceOption(od, "onedrive  (OneDrive)", "cloud", "OneDrive: hash QuickXor."),
+        ];
+    }
+
+    public string Name => kind == "android" ? "Android" : "Windows";
+    public bool UsesRclone => kind != "android";
+    public string AppVersion => "1.0.0";
+    public int AppBuild => 1;
+    public string DataDir => Path.GetTempPath();
+    public IReadOnlyList<CloudAccount> Accounts { get; } = kind == "android"
+        ? [new CloudAccount("onedrive", "OneDrive", "cloud", null!, null!), new CloudAccount("gdrive", "Google Drive", "add_to_drive", null!, null!)]
+        : [];
+    public UpdateClient? Updates => null;
+    public Task<IReadOnlyList<SourceOption>> GetSourcesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<SourceOption>>(_sources);
+    public Task<string> SaveFileAsync(string fileName, byte[] content, string mime) => Task.FromResult($"Salvato in Documenti\\JDriveCompare\\{fileName}");
+    public Task OpenUrlAsync(string url) => Task.CompletedTask;
+    public Task InstallUpdateAsync(UpdateManifest manifest, IProgress<double> progress, CancellationToken ct) => Task.CompletedTask;
+    public Task<string> RcloneStatusAsync(CancellationToken ct) => Task.FromResult("rclone v1.71.2 — percorso: C:\\rclone\\rclone.exe");
+    public void SettingsChanged() { }
+}
+
+sealed class MemSource(string id, string name, string hash) : IFileSource
+{
+    private readonly Dictionary<string, (byte[] D, long Size, DateTimeOffset M)> _f = new();
+    public void Add(string p, byte[] d, long size, DateTimeOffset m) => _f[p] = (d, size, m);
+    public string Id => id;
+    public string DisplayName => name;
+    public bool IsRemote => true;
+    public string DisplayPath(string root) => $"{id}:{root}";
+    public Task<IReadOnlyList<FolderEntry>> ListFoldersAsync(string path, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<FolderEntry>>(_f.Keys.Select(k => PathUtil.RelativeTo(k, path)).Where(r => r != null && r.Contains('/'))
+            .Select(r => r!.Split('/')[0]).Distinct().Select(n => new FolderEntry(PathUtil.Combine(path, n), n)).ToList());
+    public Task<List<FileEntry>> ListFilesAsync(string root, IProgress<string>? progress, CancellationToken ct)
+    {
+        progress?.Report($"{name}: letti {_f.Count} elementi.");
+        var l = new List<FileEntry>();
+        foreach (var (p, v) in _f)
+            if (PathUtil.RelativeTo(p, root) is { Length: > 0 } rel)
+            {
+                var e = new FileEntry { Path = rel, Size = v.Size, ModTime = v.M, Id = p };
+                e.Hashes[hash] = H(v.D, hash);
+                l.Add(e);
+            }
+        return Task.FromResult(l);
+    }
+    private static string H(byte[] d, string t) { using var h = HashUtil.Create(t); return HashUtil.ToHex(h.ComputeHash(d)); }
+    public async Task<Dictionary<FileEntry, string>> ComputeHashesAsync(string root, IReadOnlyList<FileEntry> files, string t, IProgress<HashProgress>? progress, CancellationToken ct)
+    {
+        var r = new Dictionary<FileEntry, string>(ReferenceEqualityComparer.Instance);
+        foreach (var f in files) { r[f] = H(_f[f.Id!].D, t); }
+        await Task.Delay(10, ct);
+        return r;
+    }
+    public Task<Stream?> OpenReadAsync(string root, FileEntry file, CancellationToken ct) => Task.FromResult<Stream?>(null);
+}

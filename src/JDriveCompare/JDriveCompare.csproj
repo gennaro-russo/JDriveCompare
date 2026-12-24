@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>JDriveCompare.App</RootNamespace>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCssItems>false</EnableDefaultCssItems>
+
+    <ApplicationTitle>JDriveCompare</ApplicationTitle>
+    <!-- NON CAMBIARE MAI: package name e firma devono restare uguali per gli aggiornamenti -->
+    <ApplicationId>it.jdrivecompare.app</ApplicationId>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+
+    <!-- Client OAuth Google (tipo iOS): il redirect usa lo schema com.googleusercontent.apps.<id> -->
+    <GoogleClientIdPrefix Condition="'$(GoogleClientIdPrefix)' == ''">unset</GoogleClientIdPrefix>
+    <AndroidManifestPlaceholders>googleScheme=com.googleusercontent.apps.$(GoogleClientIdPrefix)</AndroidManifestPlaceholders>
+  </PropertyGroup>
+
+  <!-- Firma: collegata solo se il keystore esiste (cartella firma/, esclusa da git) -->
+  <Import Project="..\..\firma\firma.props" Condition="Exists('..\..\firma\firma.props')" />
+
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#1A73E8" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#1A73E8" BaseSize="160,160" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JDriveCompare.UI\JDriveCompare.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="GoogleClientIdPrefix" Value="$(GoogleClientIdPrefix)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AndroidResource Include="Platforms\Android\Resources\xml\file_paths.xml" />
+  </ItemGroup>
+</Project>

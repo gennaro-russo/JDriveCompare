@@ -1,0 +1,181 @@
+@page "/risultati"
+@inject AppState State
+@inject IPlatform Platform
+@using JDriveCompare.Core.Reports
+
+@if (State.Phase == JobPhase.Verifying)
+{
+    <h1>Risultati</h1>
+    <section class="card"><p class="row"><span class="spinner small"></span> Verifica hash in corso: i risultati saranno disponibili al termine. <a href="analisi">Vedi avanzamento</a></p></section>
+}
+else if (State.Result is not { } r)
+{
+    <h1>Risultati</h1>
+    <section class="card"><p>Nessuna analisi ancora. <a href="analisi">Avviane una</a>.</p></section>
+}
+else
+{
+    <h1>Risultati</h1>
+    <p class="muted"><b>@r.Title</b><br />@Format.Date(r.When) · @(r.HashUsed != null ? $"confronto hash {r.HashUsed}" : "confronto per nome, dimensione e data")</p>
+    @foreach (var n in r.Notes)
+    {
+        <p class="note"><span class="ms">info</span> @n</p>
+    }
+    @if (_msg != null)
+    {
+        <p class="note ok"><span class="ms">check</span> @_msg</p>
+    }
+
+    @switch (r)
+    {
+        case SearchResult s:
+            <div class="tiles">
+                @foreach (var g in s.Rows.GroupBy(x => x.Status).OrderBy(g => g.Key))
+                {
+                    <button class="tile @StatusInfo.Css(g.Key) @(_filterS == g.Key ? "sel" : "")" @onclick="() => ToggleS(g.Key)">
+                        <b>@Format.Count(g.Count())</b>
+                        <span>@StatusInfo.Title(g.Key)</span>
+                        <small>@Format.Bytes(g.Sum(x => x.Source.Size))</small>
+                    </button>
+                }
+            </div>
+            <section class="card summary">
+                <p><span class="ms c-green">delete_sweep</span> Cancellabili in sicurezza dalla sorgente: <b>@Format.Count(s.Deletable(false).Count()) file, @Format.Bytes(s.Deletable(false).Sum(x => x.Source.Size))</b></p>
+                <p><span class="ms c-red">upload</span> Da copiare prima (mancanti o diversi): <b>@Format.Count(s.ToCopy.Count()) file, @Format.Bytes(s.ToCopy.Sum(x => x.Source.Size))</b></p>
+                @if (_filterS != null)
+                {
+                    <p class="muted">@StatusInfo.Help(_filterS.Value)</p>
+                }
+            </section>
+            <Toolbar @bind-Query="_q" OnExport="Export" Extra='[("Cancellabili (.txt)", "cancellabili"), ("Mancanti (.txt)", "mancanti")]' />
+            var rows = s.Rows.Where(x => (_filterS == null || x.Status == _filterS) && Match(x.Source.Path, x.Match?.Path))
+                .OrderBy(x => x.Status).ThenByDescending(x => x.Source.Size).ToList();
+            <p class="muted">@Format.Count(rows.Count) file</p>
+            <div class="list">
+                <Virtualize Items="rows" Context="x" ItemSize="74">
+                    <div class="item">
+                        <div class="item-main">
+                            <span class="dot @StatusInfo.Css(x.Status)" title="@StatusInfo.Title(x.Status)"></span>
+                            <div class="item-text">
+                                <b class="ellipsis">@x.Source.Name</b>
+                                <small class="muted ellipsis">@Folder(x.Source.Path) · @Format.Date(x.Source.Date)</small>
+                                @if (x.Match != null)
+                                {
+                                    <small class="ellipsis match"><span class="ms">subdirectory_arrow_right</span>@x.Match.Path</small>
+                                }
+                            </div>
+                            <span class="size">@Format.Bytes(x.Source.Size)</span>
+                        </div>
+                    </div>
+                </Virtualize>
+            </div>
+            break;
+
+        case CompareResult c:
+            <div class="tiles">
+                @foreach (var g in c.Rows.GroupBy(x => x.Status).OrderBy(g => g.Key))
+                {
+                    <button class="tile @CompareResult.StatusCss(g.Key) @(_filterC == g.Key ? "sel" : "")" @onclick="() => ToggleC(g.Key)">
+                        <b>@Format.Count(g.Count())</b>
+                        <span>@CompareResult.StatusTitle(g.Key)</span>
+                        <small>@Format.Bytes(g.Sum(x => x.Any.Size))</small>
+                    </button>
+                }
+            </div>
+            <p class="note"><span class="ms">info</span> «Solo in A» può comunque trovarsi in B in un'altra cartella: per saperlo usa <a href="analisi/cerca">Cerca</a>.</p>
+            <Toolbar @bind-Query="_q" OnExport="Export" Extra='[("Solo in A (.txt)", "soloA"), ("Solo in B (.txt)", "soloB")]' />
+            var crow = c.Rows.Where(x => (_filterC == null || x.Status == _filterC) && Match(x.Any.Path, null))
+                .OrderBy(x => x.Status).ThenByDescending(x => x.Any.Size).ToList();
+            <p class="muted">@Format.Count(crow.Count) file</p>
+            <div class="list">
+                <Virtualize Items="crow" Context="x" ItemSize="60">
+                    <div class="item">
+                        <div class="item-main">
+                            <span class="dot @CompareResult.StatusCss(x.Status)" title="@CompareResult.StatusTitle(x.Status)"></span>
+                            <div class="item-text">
+                                <b class="ellipsis">@x.Any.Name</b>
+                                <small class="muted ellipsis">@Folder(x.Any.Path) · @CompareResult.StatusTitle(x.Status)</small>
+                            </div>
+                            <span class="size">@Format.Bytes(x.Any.Size)</span>
+                        </div>
+                    </div>
+                </Virtualize>
+            </div>
+            break;
+
+        case DuplicatesResult d:
+            <div class="tiles">
+                <div class="tile check"><b>@Format.Count(d.Groups.Count)</b><span>Gruppi di doppioni</span><small>@d.Groups.Sum(g => g.Files.Count - 1) copie in più</small></div>
+                <div class="tile ok"><b>@Format.Bytes(d.Wasted)</b><span>Spazio recuperabile</span><small>@(d.HashUsed != null ? "hash " + d.HashUsed : "nome + dimensione")</small></div>
+            </div>
+            @if (d.HashUsed == null && d.Groups.Count > 0)
+            {
+                <p class="note"><span class="ms">warning</span> Senza hash i doppioni sono solo probabili (stesso nome e dimensione). Rifai l'analisi con «Verifica il contenuto».</p>
+            }
+            <Toolbar @bind-Query="_q" OnExport="Export" Extra='[("Copie da rimuovere (.txt)", "doppioni")]' />
+            var groups = d.Groups.Where(g => g.Files.Any(f => Match(f.Path, null))).ToList();
+            <div class="list">
+                <Virtualize Items="groups" Context="g">
+                    <div class="group">
+                        <div class="group-head"><b>@Format.Bytes(g.Files[0].Size)</b> × @g.Files.Count <span class="muted">· @g.Criterion</span></div>
+                        @for (int i = 0; i < g.Files.Count; i++)
+                        {
+                            var f = g.Files[i];
+                            <div class="group-file @(i == 0 ? "keep" : "")">
+                                <span class="ms">@(i == 0 ? "bookmark" : "content_copy")</span>
+                                <span class="ellipsis">@f.Path</span>
+                                <small class="muted">@Format.Date(f.ModTime)</small>
+                            </div>
+                        }
+                    </div>
+                </Virtualize>
+            </div>
+            break;
+    }
+}
+
+@code {
+    private MatchStatus? _filterS;
+    private CompareStatus? _filterC;
+    private string _q = "";
+    private string? _msg;
+
+    private void ToggleS(MatchStatus s) => _filterS = _filterS == s ? null : s;
+    private void ToggleC(CompareStatus s) => _filterC = _filterC == s ? null : s;
+
+    private bool Match(string a, string? b) => _q.Length == 0
+        || a.Contains(_q, StringComparison.CurrentCultureIgnoreCase)
+        || (b?.Contains(_q, StringComparison.CurrentCultureIgnoreCase) ?? false);
+
+    private static string Folder(string p) { var f = PathUtil.Parent(p); return f.Length == 0 ? "/" : f; }
+
+    private async Task Export(string what)
+    {
+        var r = State.Result!;
+        var stamp = r.When.ToLocalTime().ToString("yyyyMMdd_HHmm");
+        (string name, byte[] data, string mime) file = what switch
+        {
+            "csv" => ($"JDriveCompare_{r.Kind}_{stamp}.csv", CsvExport.ToExcelBytes(CsvExport.Build(r)), "text/csv"),
+            "cancellabili" => ($"cancellabili_da_{Slug(((SearchResult)r).Source.Display)}_{stamp}.txt", Txt(((SearchResult)r).Deletable(false).Select(x => x.Source.Path)), "text/plain"),
+            "mancanti" => ($"mancanti_da_{Slug(((SearchResult)r).Source.Display)}_{stamp}.txt", Txt(((SearchResult)r).ToCopy.Select(x => x.Source.Path)), "text/plain"),
+            "soloA" => ($"solo_in_A_{stamp}.txt", Txt(((CompareResult)r).Rows.Where(x => x.Status == CompareStatus.OnlyInA).Select(x => x.Any.Path)), "text/plain"),
+            "soloB" => ($"solo_in_B_{stamp}.txt", Txt(((CompareResult)r).Rows.Where(x => x.Status == CompareStatus.OnlyInB).Select(x => x.Any.Path)), "text/plain"),
+            _ => DupFile((DuplicatesResult)r, stamp),
+        };
+        try { _msg = await Platform.SaveFileAsync(file.name, file.data, file.mime); }
+        catch (Exception ex) { _msg = "Errore nel salvataggio: " + ex.Message; }
+    }
+
+    private static (string, byte[], string) DupFile(DuplicatesResult d, string stamp)
+    {
+        // senza hash i doppioni sono solo probabili: il nome del file lo dice chiaramente
+        var name = d.HashUsed != null ? $"doppioni_da_rimuovere_{Slug(d.Folder.Display)}_{stamp}.txt" : $"doppioni_NON_verificati_{Slug(d.Folder.Display)}_{stamp}.txt";
+        var paths = d.Groups.SelectMany(g => g.Files.Skip(1)).Select(f => f.Path)
+            .GroupBy(p => p, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() == 1).Select(g => g.Key);
+        return (name, Txt(paths), "text/plain");
+    }
+
+    private static string Slug(string s) => new string(s.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray()).Trim('_');
+
+    private static byte[] Txt(IEnumerable<string> lines) => System.Text.Encoding.UTF8.GetBytes(CsvExport.PathList(lines));
+}

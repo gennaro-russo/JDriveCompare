@@ -1,0 +1,184 @@
+using JDriveCompare.Core.Models;
+using JDriveCompare.Core.Sources;
+
+namespace JDriveCompare.Core.Analysis;
+
+public sealed class AnalysisOptions
+{
+    public long MinSize { get; set; }
+    public long MaxSize { get; set; }
+    public bool MediaOnly { get; set; }
+    /// <summary>Estensioni ammesse (senza punto). Se valorizzato vince su MediaOnly.</summary>
+    public HashSet<string>? Extensions { get; set; }
+    public bool Verify { get; set; }
+    public bool VerifyOnlySameName { get; set; }
+    public int DateToleranceSeconds { get; set; } = 120;
+    /// <summary>Legge la data di scatto dai .json di Google Takeout (solo cartelle locali).</summary>
+    public bool UseTakeout { get; set; }
+}
+
+public enum MatchStatus
+{
+    IdenticalHash,
+    NameSizeDate,
+    NameSize,
+    RenamedSizeDate,
+    SizeOnly,
+    NameOnly,
+    ContentDifferent,
+    Missing,
+}
+
+public enum Deletable { Si, Probabile, Verificare, No }
+
+public static class StatusInfo
+{
+    public static string Title(MatchStatus s) => s switch
+    {
+        MatchStatus.IdenticalHash => "Identico (hash verificato)",
+        MatchStatus.NameSizeDate => "Quasi certo: nome, dimensione e data",
+        MatchStatus.NameSize => "Probabile: nome e dimensione",
+        MatchStatus.RenamedSizeDate => "Possibile file rinominato",
+        MatchStatus.SizeOnly => "Solo stessa dimensione",
+        MatchStatus.NameOnly => "Stesso nome, dimensione diversa",
+        MatchStatus.ContentDifferent => "Contenuto diverso",
+        MatchStatus.Missing => "Mancante",
+        _ => s.ToString(),
+    };
+
+    public static string Help(MatchStatus s) => s switch
+    {
+        MatchStatus.IdenticalHash => "Il contenuto è identico byte per byte: puoi cancellarlo dalla sorgente.",
+        MatchStatus.NameSizeDate => "Molto probabilmente è lo stesso file. Attiva la verifica hash per esserne certo.",
+        MatchStatus.NameSize => "Stesso nome e dimensione ma data diversa. Verifica con l'hash.",
+        MatchStatus.RenamedSizeDate => "Nome diverso ma stessa dimensione e data: forse rinominato.",
+        MatchStatus.SizeOnly => "Coincide solo la dimensione: indizio debole.",
+        MatchStatus.NameOnly => "Esiste un file con lo stesso nome ma dimensione diversa (compresso o modificato?).",
+        MatchStatus.ContentDifferent => "Stesso nome e dimensione ma il contenuto è diverso.",
+        MatchStatus.Missing => "Non trovato nella destinazione: copialo prima di cancellare.",
+        _ => "",
+    };
+
+    public static Deletable Deletable(MatchStatus s) => s switch
+    {
+        MatchStatus.IdenticalHash => Analysis.Deletable.Si,
+        MatchStatus.NameSizeDate or MatchStatus.NameSize => Analysis.Deletable.Probabile,
+        MatchStatus.RenamedSizeDate => Analysis.Deletable.Verificare,
+        _ => Analysis.Deletable.No,
+    };
+
+    /// <summary>Classe CSS: ok, likely, check, bad.</summary>
+    public static string Css(MatchStatus s) => s switch
+    {
+        MatchStatus.IdenticalHash => "ok",
+        MatchStatus.NameSizeDate or MatchStatus.NameSize => "likely",
+        MatchStatus.RenamedSizeDate or MatchStatus.SizeOnly or MatchStatus.NameOnly => "check",
+        _ => "bad",
+    };
+}
+
+public sealed class MatchRow
+{
+    public MatchStatus Status { get; set; }
+    public required FileEntry Source { get; init; }
+    public FileEntry? Match { get; set; }
+}
+
+public sealed class VerifyPlan
+{
+    public required string HashType { get; init; }
+    public List<FileEntry> NeedA { get; } = [];
+    public List<FileEntry> NeedB { get; } = [];
+    public long Bytes => NeedA.Sum(f => f.Size) + NeedB.Sum(f => f.Size);
+    public int Files => NeedA.Count + NeedB.Count;
+    public bool IsEmpty => Files == 0;
+}
+
+public abstract class AnalysisResult
+{
+    public DateTimeOffset When { get; } = DateTimeOffset.Now;
+    public string? HashUsed { get; set; }
+    public VerifyPlan? PendingVerify { get; set; }
+    public bool Verified { get; set; }
+    public List<string> Notes { get; } = [];
+    public abstract string Kind { get; }
+    public abstract string Title { get; }
+}
+
+public sealed class SearchResult : AnalysisResult
+{
+    public required Location Source { get; init; }
+    public required Location Destination { get; init; }
+    public List<MatchRow> Rows { get; } = [];
+    public int DestinationCount { get; set; }
+    internal Dictionary<long, List<FileEntry>> DestinationIndex { get; set; } = [];
+    internal Func<FileEntry, FileEntry, bool> IsSelf { get; set; } = (a, b) => ReferenceEquals(a, b);
+    public bool SameSource { get; set; }
+    /// <summary>File della sorgente il cui percorso non è unico: mai nelle liste da cancellare.</summary>
+    public HashSet<FileEntry> AmbiguousSources { get; } = new(ReferenceEqualityComparer.Instance);
+    public override string Kind => "cerca";
+    public override string Title => $"{Source.Display} → {Destination.Display}";
+
+    public IEnumerable<MatchRow> Deletable(bool acceptUnverified) => Rows.Where(r =>
+        (r.Status == MatchStatus.IdenticalHash || (acceptUnverified && r.Status == MatchStatus.NameSizeDate))
+        && r.Source.Size > 0 && !AmbiguousSources.Contains(r.Source));
+
+    public IEnumerable<MatchRow> ToCopy => Rows.Where(r => r.Status is MatchStatus.Missing or MatchStatus.ContentDifferent);
+}
+
+public enum CompareStatus { SameHash, SameSizeDate, SameSize, SizeDifferent, ContentDifferent, OnlyInA, OnlyInB, Ambiguous }
+
+public sealed class CompareRow
+{
+    public CompareStatus Status { get; set; }
+    public FileEntry? A { get; init; }
+    public FileEntry? B { get; init; }
+    public FileEntry Any => (A ?? B)!;
+}
+
+public sealed class CompareResult : AnalysisResult
+{
+    public required Location A { get; init; }
+    public required Location B { get; init; }
+    public List<CompareRow> Rows { get; } = [];
+    public override string Kind => "confronta";
+    public override string Title => $"{A.Display} ↔ {B.Display}";
+
+    public static string StatusTitle(CompareStatus s) => s switch
+    {
+        CompareStatus.SameHash => "Uguali (hash)",
+        CompareStatus.SameSizeDate => "Uguali (dimensione e data)",
+        CompareStatus.SameSize => "Stessa dimensione, data diversa",
+        CompareStatus.SizeDifferent => "Dimensione diversa",
+        CompareStatus.ContentDifferent => "Contenuto diverso",
+        CompareStatus.OnlyInA => "Solo in A",
+        CompareStatus.OnlyInB => "Solo in B",
+        CompareStatus.Ambiguous => "Percorso duplicato (da controllare)",
+        _ => s.ToString(),
+    };
+
+    public static string StatusCss(CompareStatus s) => s switch
+    {
+        CompareStatus.SameHash or CompareStatus.SameSizeDate => "ok",
+        CompareStatus.SameSize => "likely",
+        CompareStatus.OnlyInA or CompareStatus.OnlyInB or CompareStatus.Ambiguous => "check",
+        _ => "bad",
+    };
+}
+
+public sealed class DuplicateGroup
+{
+    public required string Criterion { get; init; } // "hash" o "nome+dimensione"
+    public required List<FileEntry> Files { get; init; } // il primo è quello da tenere
+    public long Wasted => Files[0].Size * (Files.Count - 1);
+}
+
+public sealed class DuplicatesResult : AnalysisResult
+{
+    public required Location Folder { get; init; }
+    public List<DuplicateGroup> Groups { get; } = [];
+    internal List<List<FileEntry>> SizeCollisions { get; } = [];
+    public long Wasted => Groups.Sum(g => g.Wasted);
+    public override string Kind => "doppioni";
+    public override string Title => $"Doppioni in {Folder.Display}";
+}

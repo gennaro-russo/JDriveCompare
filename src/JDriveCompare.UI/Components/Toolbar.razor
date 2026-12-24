@@ -1,0 +1,27 @@
+<div class="toolbar">
+    <div class="search">
+        <span class="ms">search</span>
+        <input placeholder="Filtra per nome o cartella" value="@Query" @oninput="e => QueryChanged.InvokeAsync((string?)e.Value ?? string.Empty)" />
+    </div>
+    <div class="menu-wrap">
+        <button class="btn" @onclick="() => _open = !_open"><span class="ms">ios_share</span><span class="lbl">Esporta</span></button>
+        @if (_open)
+        {
+            <div class="menu" @onclick="() => _open = false">
+                <button @onclick='() => OnExport.InvokeAsync("csv")'><span class="ms">table_view</span> Tabella completa (.csv per Excel)</button>
+                @foreach (var (label, key) in Extra)
+                {
+                    <button @onclick="() => OnExport.InvokeAsync(key)"><span class="ms">description</span> @label</button>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Query { get; set; } = "";
+    [Parameter] public EventCallback<string> QueryChanged { get; set; }
+    [Parameter] public EventCallback<string> OnExport { get; set; }
+    [Parameter] public (string Label, string Key)[] Extra { get; set; } = [];
+    private bool _open;
+}

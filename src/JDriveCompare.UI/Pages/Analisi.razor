@@ -1,0 +1,158 @@
+@page "/analisi"
+@page "/analisi/{Tipo}"
+@implements IDisposable
+@inject AppState State
+@inject IPlatform Platform
+@inject NavigationManager Nav
+
+@if (State.Phase != JobPhase.Idle)
+{
+    <JobView />
+}
+else
+{
+    <h1>Nuova analisi</h1>
+
+    <div class="segmented">
+        <button class="@(Kind == JobKind.Cerca ? "on" : "")" @onclick="() => SetKind(JobKind.Cerca)"><span class="ms">travel_explore</span> Cerca</button>
+        <button class="@(Kind == JobKind.Confronta ? "on" : "")" @onclick="() => SetKind(JobKind.Confronta)"><span class="ms">compare</span> Confronta</button>
+        <button class="@(Kind == JobKind.Doppioni ? "on" : "")" @onclick="() => SetKind(JobKind.Doppioni)"><span class="ms">content_copy</span> Doppioni</button>
+    </div>
+    <p class="muted">@Description</p>
+
+    @if (_loadError != null)
+    {
+        <p class="card err">@_loadError <a href="impostazioni">Impostazioni</a></p>
+    }
+
+    <section class="card">
+        @if (Kind == JobKind.Doppioni)
+        {
+            <LocationPicker Label="Dove cercare i doppioni" Sources="_sources" @bind-Value="_a" />
+        }
+        else
+        {
+            <LocationPicker Label="@(Kind == JobKind.Cerca ? "Sorgente (i file da controllare)" : "Cartella A")" Sources="_sources" @bind-Value="_a" />
+            <div class="swap-row">
+                <button class="btn icon flat" title="Inverti" @onclick="Swap"><span class="ms">swap_vert</span></button>
+            </div>
+            <LocationPicker Label="@(Kind == JobKind.Cerca ? "Destinazione (dove cercarli)" : "Cartella B")" Sources="_sources" @bind-Value="_b" />
+        }
+    </section>
+
+    <section class="card">
+        <h2><span class="ms">tune</span> Filtri</h2>
+        <div class="grid2">
+            <div class="field">
+                <label>Dimensione minima</label>
+                <select @bind="_minSize">
+                    <option value="">Tutti i file</option>
+                    <option value="1M">Oltre 1 MB</option>
+                    <option value="10M">Oltre 10 MB</option>
+                    <option value="100M">Oltre 100 MB</option>
+                    <option value="500M">Oltre 500 MB</option>
+                    <option value="1G">Oltre 1 GB</option>
+                </select>
+            </div>
+            <div class="field">
+                <label>Tipo di file</label>
+                <select @bind="_types">
+                    <option value="tutti">Tutti</option>
+                    <option value="media">Solo foto e video</option>
+                    <option value="custom">Estensioni a scelta…</option>
+                </select>
+            </div>
+        </div>
+        @if (_types == "custom")
+        {
+            <div class="field">
+                <label>Estensioni (separate da virgola)</label>
+                <input @bind="_ext" placeholder="jpg, heic, mp4" />
+            </div>
+        }
+        <label class="toggle">
+            <input type="checkbox" @bind="_verify" />
+            <span><b>Verifica il contenuto con l'hash</b><br />
+                <small class="muted">Certezza assoluta. Se i due drive non hanno un hash in comune (Google Drive e OneDrive) scarica solo i file con un possibile doppione; prima ti chiede conferma.</small></span>
+        </label>
+        @if (Kind == JobKind.Cerca && _a?.Option?.Source.IsRemote == false)
+        {
+            <label class="toggle">
+                <input type="checkbox" @bind="_takeout" />
+                <span><b>Cartella di Google Takeout</b><br /><small class="muted">Usa la data di scatto scritta nei file .json di Takeout.</small></span>
+            </label>
+        }
+    </section>
+
+    @if (_formError != null)
+    {
+        <p class="err">@_formError</p>
+    }
+    <button class="btn primary big" disabled="@(_sources.Count == 0)" @onclick="Start"><span class="ms">play_arrow</span> Avvia analisi</button>
+}
+
+@code {
+    [Parameter] public string? Tipo { get; set; }
+
+    private JobKind Kind = JobKind.Cerca;
+    private List<SourceOption> _sources = [];
+    private PickedLocation? _a, _b;
+    private string _minSize = "", _types = "tutti", _ext = "";
+    private bool _verify, _takeout;
+    private string? _formError, _loadError;
+
+    private string Description => Kind switch
+    {
+        JobKind.Cerca => "Per ogni file della sorgente controlla se esiste in qualunque cartella della destinazione, anche con un nome diverso.",
+        JobKind.Confronta => "Confronta due cartelle file per file sullo stesso percorso relativo.",
+        _ => "Trova le copie dello stesso file dentro un drive o una cartella.",
+    };
+
+    protected override void OnParametersSet()
+    {
+        Kind = Tipo?.ToLowerInvariant() switch { "confronta" => JobKind.Confronta, "doppioni" => JobKind.Doppioni, _ => Kind };
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnChanged;
+        try
+        {
+            _sources = (await Platform.GetSourcesAsync(default)).ToList();
+            if (_sources.Count > 0)
+            {
+                _a = new PickedLocation(_sources[0], "");
+                _b = new PickedLocation(_sources.Count > 1 ? _sources[1] : _sources[0], "");
+            }
+        }
+        catch (Exception ex) { _loadError = ex.Message; }
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+    public void Dispose() => State.Changed -= OnChanged;
+
+    private void SetKind(JobKind k) => Nav.NavigateTo("analisi/" + k.ToString().ToLowerInvariant());
+
+    private void Swap() => (_a, _b) = (_b, _a);
+
+    private async Task Start()
+    {
+        _formError = null;
+        if (_a is not { IsValid: true }) { _formError = "Scegli la prima cartella."; return; }
+        if (Kind != JobKind.Doppioni && _b is not { IsValid: true }) { _formError = "Scegli la seconda cartella."; return; }
+        var o = new AnalysisOptions
+        {
+            MinSize = Format.ParseSize(_minSize),
+            MediaOnly = _types == "media",
+            Extensions = _types == "custom"
+                ? _ext.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(x => x.TrimStart('.').ToLowerInvariant()).ToHashSet()
+                : null,
+            Verify = _verify,
+            UseTakeout = _takeout,
+            DateToleranceSeconds = State.Settings.Current.DateToleranceSeconds,
+        };
+        _ = State.StartAsync(Kind, _a.ToLocation(), Kind == JobKind.Doppioni ? null : _b!.ToLocation(), o);
+        await Task.Yield();
+    }
+}

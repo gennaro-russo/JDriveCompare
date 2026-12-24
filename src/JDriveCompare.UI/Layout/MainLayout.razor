@@ -1,0 +1,49 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AppState State
+@inject IPlatform Platform
+@inject NavigationManager Nav
+
+<div class="app @ThemeClass">
+    <aside class="sidenav">
+        <div class="brand"><span class="ms">difference</span> JDriveCompare</div>
+        <NavItems />
+        <div class="sidenav-foot">v@(Platform.AppVersion) · @Platform.Name</div>
+    </aside>
+    <div class="main">
+        <header class="topbar">
+            <span class="ms brand-icon">difference</span>
+            <span class="title">JDriveCompare</span>
+            @if (State.IsBusy)
+            {
+                <a class="busy-pill" href="analisi"><span class="spinner small"></span> Analisi in corso</a>
+            }
+        </header>
+        <main class="content">
+            @if (State.AvailableUpdate is { } up)
+            {
+                <a class="note update" href="impostazioni"><span class="ms">system_update</span> È disponibile la versione @up.Version: aprila dalle Impostazioni.</a>
+            }
+            @Body
+        </main>
+        <nav class="bottomnav"><NavItems /></nav>
+    </div>
+</div>
+
+@code {
+    private string ThemeClass => State.Settings.Current.Theme switch
+    {
+        "scuro" => "theme-dark",
+        "chiaro" => "theme-light",
+        _ => "theme-auto",
+    };
+
+    protected override void OnInitialized() => State.Changed += OnChanged;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) State.StartUpdateLoop(Platform);
+    }
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+    public void Dispose() => State.Changed -= OnChanged;
+}

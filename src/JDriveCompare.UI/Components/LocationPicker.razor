@@ -1,0 +1,52 @@
+@* Scelta di sorgente + cartella *@
+<div class="field">
+    <label>@Label</label>
+    <div class="loc">
+        <select value="@Value?.Option?.Id" @onchange="OnSourceChanged">
+            <option value="">— scegli —</option>
+            @foreach (var s in Sources)
+            {
+                <option value="@s.Id">@s.Label</option>
+            }
+        </select>
+        <input class="path" placeholder="@Placeholder" value="@Value?.Path" @onchange="OnPathChanged" disabled="@(Value?.Option == null)" />
+        <button class="btn icon" title="Sfoglia" disabled="@(Value?.Option == null)" @onclick="() => _browsing = true"><span class="ms">folder_open</span></button>
+    </div>
+    @if (Value?.Option?.Hint is { } hint)
+    {
+        <small class="muted">@hint</small>
+    }
+</div>
+
+@if (_browsing && Value?.Option != null)
+{
+    <FolderBrowser Source="Value.Option.Source" StartPath="@Value.Path" OnPicked="Picked" OnClose="() => _browsing = false" />
+}
+
+@code {
+    [Parameter] public string Label { get; set; } = "Cartella";
+    [Parameter] public IReadOnlyList<SourceOption> Sources { get; set; } = [];
+    [Parameter] public PickedLocation? Value { get; set; }
+    [Parameter] public EventCallback<PickedLocation> ValueChanged { get; set; }
+
+    private bool _browsing;
+
+    private string Placeholder => Value?.Option?.Source.IsRemote == false
+        ? "es. D:\\Takeout\\Google Foto"
+        : "cartella (vuoto = tutto il drive)";
+
+    private async Task OnSourceChanged(ChangeEventArgs e)
+    {
+        var opt = Sources.FirstOrDefault(s => s.Id == (string?)e.Value);
+        await ValueChanged.InvokeAsync(new PickedLocation(opt, ""));
+    }
+
+    private async Task OnPathChanged(ChangeEventArgs e) =>
+        await ValueChanged.InvokeAsync(new PickedLocation(Value?.Option, ((string?)e.Value ?? "").Trim()));
+
+    private async Task Picked(string path)
+    {
+        _browsing = false;
+        await ValueChanged.InvokeAsync(new PickedLocation(Value?.Option, path));
+    }
+}

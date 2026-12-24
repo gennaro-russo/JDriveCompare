@@ -1,0 +1,81 @@
+@page "/"
+@inject AppState State
+@inject IPlatform Platform
+@inject NavigationManager Nav
+
+<h1>Confronta i tuoi drive</h1>
+<p class="muted">Controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. L'app legge soltanto: non cancella e non modifica nulla.</p>
+
+<div class="cards3">
+    <button class="action-card" @onclick='() => Nav.NavigateTo("analisi/cerca")'>
+        <span class="ms big c-blue">travel_explore</span>
+        <b>Cerca nell'altro drive</b>
+        <span>I file di questa cartella esistono, ovunque, nell'altro drive? Anche se rinominati.</span>
+    </button>
+    <button class="action-card" @onclick='() => Nav.NavigateTo("analisi/confronta")'>
+        <span class="ms big c-green">compare</span>
+        <b>Confronta due cartelle</b>
+        <span>File per file sullo stesso percorso: uguali, diversi, solo da una parte.</span>
+    </button>
+    <button class="action-card" @onclick='() => Nav.NavigateTo("analisi/doppioni")'>
+        <span class="ms big c-orange">content_copy</span>
+        <b>Trova doppioni</b>
+        <span>Copie dello stesso file dentro un drive e spazio che puoi recuperare.</span>
+    </button>
+</div>
+
+<section class="card">
+    <h2><span class="ms">cloud</span> Sorgenti disponibili</h2>
+    @if (_loading)
+    {
+        <p><span class="spinner small"></span> Controllo…</p>
+    }
+    else if (_error != null)
+    {
+        <p class="err">@_error</p>
+        <a class="btn" href="impostazioni"><span class="ms">settings</span> Apri Impostazioni</a>
+    }
+    else if (_sources.Count == 0)
+    {
+        <p>Nessuna sorgente pronta.
+            @if (Platform.UsesRclone) { <span>Configura Google Drive e OneDrive con rclone (Impostazioni → rclone).</span> }
+            else { <span>Accedi a OneDrive o Google Drive dalle Impostazioni.</span> }
+        </p>
+        <a class="btn" href="impostazioni"><span class="ms">settings</span> Impostazioni</a>
+    }
+    else
+    {
+        <div class="chips">
+            @foreach (var s in _sources)
+            {
+                <span class="chip"><span class="ms">@s.Icon</span>@s.Label</span>
+            }
+        </div>
+    }
+</section>
+
+@if (State.Result != null)
+{
+    <section class="card clickable" @onclick='() => Nav.NavigateTo("risultati")'>
+        <h2><span class="ms">history</span> Ultima analisi</h2>
+        <p><b>@State.Result.Title</b><br /><span class="muted">@Format.Date(State.Result.When)</span></p>
+    </section>
+}
+
+<section class="card tip">
+    <h2><span class="ms">lightbulb</span> Foto di Google Takeout su OneDrive</h2>
+    <p>Se hai caricato l'esportazione di Google Foto su OneDrive, usa <b>Trova doppioni</b> su OneDrive (solo foto e video): le copie uguali al rullino vengono trovate con l'hash di OneDrive, <b>senza scaricare nulla</b>. Se nell'elenco compaiono file <code>.zip</code>, l'archivio non è stato estratto e il suo contenuto non si può confrontare.</p>
+</section>
+
+@code {
+    private List<SourceOption> _sources = [];
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _sources = (await Platform.GetSourcesAsync(default)).ToList(); }
+        catch (Exception ex) { _error = ex.Message; }
+        _loading = false;
+    }
+}
