@@ -1,5 +1,6 @@
 using System.Text.Json;
 using JDriveCompare.Core.Models;
+using JDriveCompare.Core.Net;
 using JDriveCompare.Core.Sources;
 
 namespace JDriveCompare.Core.Analysis;
@@ -7,14 +8,38 @@ namespace JDriveCompare.Core.Analysis;
 /// <summary>
 /// Logica di confronto, indipendente dalla sorgente. Nessuna operazione modifica i drive.
 /// </summary>
-public sealed class CompareEngine
+public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDir = null)
 {
+    /// <summary>Avvisi dell'ultima lettura (cartelle non leggibili ecc.), da mostrare nei risultati.</summary>
+    public List<string> Warnings { get; } = [];
+
     // ---------------------------------------------------------------- elenco
 
     public async Task<List<FileEntry>> LoadAsync(Location loc, AnalysisOptions o, bool applySizeFilter,
         IProgress<string>? progress, CancellationToken ct)
     {
-        var all = await loc.Source.ListFilesAsync(loc.Root, progress, ct);
+        var cache = cacheDir != null ? new ListingCache(cacheDir) : null;
+        var key = ListingCache.Key(loc.Source.Id, loc.Root, o.ExcludedFolders);
+        List<FileEntry>? all = null;
+        if (cache != null && o.ReuseListingMinutes > 0 && cache.TryLoad(key, TimeSpan.FromMinutes(o.ReuseListingMinutes)) is { } cached)
+        {
+            all = cached.Files;
+            progress?.Report($"{loc.Display}: uso l'elenco letto alle {cached.When.ToLocalTime():HH:mm} ({all.Count:N0} file).");
+        }
+        if (all == null)
+        {
+            var ctxList = new ListContext { ExcludedFolders = o.ExcludedFolders };
+            Task<List<FileEntry>> Read(CancellationToken c)
+            {
+                ctxList.Warnings.Clear();
+                return loc.Source.ListFilesAsync(loc.Root, ctxList, progress, c);
+            }
+            all = net != null ? await net.RunAsync(Read, "la lettura di " + loc.Display, progress, ct) : await Read(ct);
+            all = all.Where(e => !ctxList.IsExcluded(e.Path)).ToList();
+            foreach (var w in ctxList.Warnings) { Warnings.Add(w); progress?.Report("Avviso: " + w); }
+            // salvo l'elenco: se poi cade la rete, al nuovo tentativo non serve rileggerlo
+            try { cache?.Save(key, all); } catch (IOException) { }
+        }
         if (o.UseTakeout && !loc.Source.IsRemote)
         {
             int n = await ApplyTakeoutAsync(loc, all, ct);

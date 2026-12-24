@@ -2,6 +2,7 @@ using System.Text;
 using JDriveCompare.Core.Hashing;
 using JDriveCompare.Core.Models;
 using JDriveCompare.Core.Sources;
+using JDriveCompare.Core.Net;
 
 namespace JDriveCompare.Tests;
 
@@ -10,6 +11,9 @@ public sealed class FakeSource(string id, bool remote, params string[] nativeHas
 {
     private readonly Dictionary<string, (byte[] Data, DateTimeOffset Mod)> _files = new();
     public int Downloaded { get; private set; }
+    public int Listed { get; private set; }
+    /// <summary>Quante volte la prossima lettura deve fallire per "rete assente".</summary>
+    public int FailListings { get; set; }
 
     public FakeSource Add(string path, byte[] data, DateTimeOffset? mod = null)
     {
@@ -27,8 +31,10 @@ public sealed class FakeSource(string id, bool remote, params string[] nativeHas
     public Task<IReadOnlyList<FolderEntry>> ListFoldersAsync(string path, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<FolderEntry>>([]);
 
-    public Task<List<FileEntry>> ListFilesAsync(string root, IProgress<string>? progress, CancellationToken ct)
+    public Task<List<FileEntry>> ListFilesAsync(string root, ListContext ctx, IProgress<string>? progress, CancellationToken ct)
     {
+        Listed++;
+        if (FailListings > 0) { FailListings--; throw new NetworkException("dial tcp: lookup graph.microsoft.com: no such host"); }
         var res = new List<FileEntry>();
         foreach (var (p, (data, mod)) in _files)
         {

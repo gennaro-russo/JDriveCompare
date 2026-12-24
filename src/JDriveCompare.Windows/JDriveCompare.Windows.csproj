@@ -10,8 +10,8 @@
     <RootNamespace>JDriveCompare.Windows</RootNamespace>
     <AssemblyName>JDriveCompare</AssemblyName>
     <ApplicationIcon>appicon.ico</ApplicationIcon>
-    <Version>1.0.1</Version>
-    <FileVersion>1.0.1.2</FileVersion>
+    <Version>1.0.2</Version>
+    <FileVersion>1.0.2.3</FileVersion>
     <Product>JDriveCompare</Product>
     <Company>Gennaro Russo</Company>
   </PropertyGroup>

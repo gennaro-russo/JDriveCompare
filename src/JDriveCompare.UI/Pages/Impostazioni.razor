@@ -110,6 +110,20 @@ else
 </section>
 
 <section class="card">
+    <h2><span class="ms">folder_off</span> Cartelle da saltare</h2>
+    <p class="muted">Non vengono lette a nessun livello: cartelle tecniche dei progetti (node_modules, .git) e il Vault personale di OneDrive, che non si può leggere.</p>
+    <div class="field">
+        <label>Nomi delle cartelle (separati da virgola)</label>
+        <input value="@string.Join(", ", S.ExcludedFolders)" @onchange="SetExcluded" />
+    </div>
+    <div class="row gap wrap">
+        <button class="btn" @onclick="ResetExcluded">Ripristina predefinite</button>
+        <button class="btn" @onclick="ClearCache"><span class="ms">delete</span> Svuota elenchi salvati</button>
+    </div>
+    @if (_cacheMsg != null) { <p class="muted">@_cacheMsg</p> }
+</section>
+
+<section class="card">
     <h2><span class="ms">info</span> Informazioni</h2>
     <p>JDriveCompare <b>@Platform.AppVersion</b> (build @Platform.AppBuild) · @Platform.Name</p>
     <div class="row gap wrap">
@@ -146,6 +160,26 @@ else
     private List<SourceOption> _sources = [];
     private readonly Dictionary<string, bool> _signed = new();
     private UpdateCheckResult? _update;
+    private string? _cacheMsg;
+
+    private void SetExcluded(ChangeEventArgs e)
+    {
+        S.ExcludedFolders = ((string?)e.Value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Save();
+    }
+
+    private void ResetExcluded()
+    {
+        S.ExcludedFolders = [.. ListContext.DefaultExcludedFolders];
+        Save();
+    }
+
+    private void ClearCache()
+    {
+        try { State.ClearListingCache(); _cacheMsg = "Elenchi salvati eliminati."; }
+        catch (Exception ex) { _cacheMsg = ex.Message; }
+    }
     private double? _dl;
     private CancellationTokenSource? _dlCts;
 

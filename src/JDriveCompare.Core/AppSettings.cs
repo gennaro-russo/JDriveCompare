@@ -11,6 +11,8 @@ public sealed class AppSettings
     public string? RcloneConfig { get; set; }
     public int DateToleranceSeconds { get; set; } = 120;
     public string Theme { get; set; } = "auto"; // auto, chiaro, scuro
+    /// <summary>Cartelle da non leggere mai (a qualunque livello).</summary>
+    public List<string> ExcludedFolders { get; set; } = [.. Sources.ListContext.DefaultExcludedFolders];
     public List<string> RecentPaths { get; set; } = [];
 
     public void AddRecent(string display)

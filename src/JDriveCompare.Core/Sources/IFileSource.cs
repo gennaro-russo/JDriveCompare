@@ -8,6 +8,19 @@ public sealed record Location(IFileSource Source, string Root)
     public string Display => Source.DisplayPath(Root);
 }
 
+/// <summary>Contesto di un elenco: cartelle da saltare e avvisi raccolti (cartelle non leggibili ecc.).</summary>
+public sealed class ListContext
+{
+    public static readonly string[] DefaultExcludedFolders =
+        ["node_modules", ".git", ".svn", ".vs", "__pycache__", "Vault personale", "Personal Vault"];
+
+    public IReadOnlyList<string> ExcludedFolders { get; init; } = DefaultExcludedFolders;
+    public List<string> Warnings { get; } = [];
+
+    public bool IsExcluded(string relPath) =>
+        relPath.Split('/').SkipLast(1).Any(seg => ExcludedFolders.Contains(seg, StringComparer.OrdinalIgnoreCase));
+}
+
 public sealed record HashProgress(int FilesDone, int FilesTotal, long BytesDone, long BytesTotal, string? Current);
 
 public interface IFileSource
@@ -23,7 +36,7 @@ public interface IFileSource
 
     Task<IReadOnlyList<FolderEntry>> ListFoldersAsync(string path, CancellationToken ct);
 
-    Task<List<FileEntry>> ListFilesAsync(string root, IProgress<string>? progress, CancellationToken ct);
+    Task<List<FileEntry>> ListFilesAsync(string root, ListContext ctx, IProgress<string>? progress, CancellationToken ct);
 
     /// <summary>
     /// Calcola l'hash dei file indicati (scaricandoli in streaming se serve). Ritorna FileEntry → hash.

@@ -19,9 +19,12 @@ public partial class MainWindow : Window
 #if DEBUG
         services.AddBlazorWebViewDeveloperTools();
 #endif
+        var net = new JDriveCompare.Core.Net.ConnectionManager(new JDriveCompare.Core.Net.DnsNetworkProbe());
+        var platform = new WindowsPlatform(settings, dataDir, net);
         services.AddSingleton(settings);
-        services.AddSingleton<AppState>();
-        services.AddSingleton<IPlatform>(new WindowsPlatform(settings, dataDir));
+        services.AddSingleton(net);
+        services.AddSingleton<IPlatform>(platform);
+        services.AddSingleton(new AppState(settings, net, platform));
         Resources.Add("services", services.BuildServiceProvider());
         InitializeComponent();
         WebView.Services = (IServiceProvider)Resources["services"];

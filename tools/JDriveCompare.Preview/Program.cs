@@ -13,7 +13,8 @@ builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 var settings = new SettingsStore(Path.Combine(Path.GetTempPath(), "jdc-preview", "impostazioni.json"));
 if (Environment.GetEnvironmentVariable("PREVIEW_THEME") is { } th) settings.Current.Theme = th;
 var platform = new PreviewPlatform(Environment.GetEnvironmentVariable("PREVIEW_PLATFORM") ?? "windows");
-var state = new AppState(settings);
+var net = new JDriveCompare.Core.Net.ConnectionManager(new JDriveCompare.Core.Net.DnsNetworkProbe());
+var state = new AppState(settings, net, platform);
 builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton(state);
 builder.Services.AddSingleton<IPlatform>(platform);
@@ -95,7 +96,7 @@ sealed class MemSource(string id, string name, string hash) : IFileSource
     public Task<IReadOnlyList<FolderEntry>> ListFoldersAsync(string path, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<FolderEntry>>(_f.Keys.Select(k => PathUtil.RelativeTo(k, path)).Where(r => r != null && r.Contains('/'))
             .Select(r => r!.Split('/')[0]).Distinct().Select(n => new FolderEntry(PathUtil.Combine(path, n), n)).ToList());
-    public Task<List<FileEntry>> ListFilesAsync(string root, IProgress<string>? progress, CancellationToken ct)
+    public Task<List<FileEntry>> ListFilesAsync(string root, ListContext ctx, IProgress<string>? progress, CancellationToken ct)
     {
         progress?.Report($"{name}: letti {_f.Count} elementi.");
         var l = new List<FileEntry>();

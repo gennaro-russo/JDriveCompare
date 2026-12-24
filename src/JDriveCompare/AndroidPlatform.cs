@@ -16,7 +16,7 @@ public sealed class AndroidPlatform : IPlatform
     private readonly List<CloudAccount> _accounts;
     private readonly OAuthAccount _ms;
 
-    public AndroidPlatform(SettingsStore settings)
+    public AndroidPlatform(SettingsStore settings, JDriveCompare.Core.Net.ConnectionManager net)
     {
         _settings = settings;
         var store = new SecureSecretStore();
@@ -38,8 +38,8 @@ public sealed class AndroidPlatform : IPlatform
         };
         _accounts =
         [
-            new CloudAccount("onedrive", "OneDrive", "cloud", _ms, new OneDriveGraphSource(_http, _ms)),
-            new CloudAccount("gdrive", "Google Drive", "add_to_drive", google, new GoogleDriveSource(_http, google)),
+            new CloudAccount("onedrive", "OneDrive", "cloud", _ms, new OneDriveGraphSource(_http, _ms) { Net = net }),
+            new CloudAccount("gdrive", "Google Drive", "add_to_drive", google, new GoogleDriveSource(_http, google) { Net = net }),
         ];
         Updates = new UpdateClient(_http, UpdateClient.DefaultUrls);
     }

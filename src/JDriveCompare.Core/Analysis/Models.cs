@@ -15,6 +15,10 @@ public sealed class AnalysisOptions
     public int DateToleranceSeconds { get; set; } = 120;
     /// <summary>Legge la data di scatto dai .json di Google Takeout (solo cartelle locali).</summary>
     public bool UseTakeout { get; set; }
+    /// <summary>Cartelle da non leggere (node_modules, Vault personale…).</summary>
+    public IReadOnlyList<string> ExcludedFolders { get; set; } = ListContext.DefaultExcludedFolders;
+    /// <summary>Riusa gli elenchi letti negli ultimi N minuti (0 = rileggi sempre).</summary>
+    public int ReuseListingMinutes { get; set; }
 }
 
 public enum MatchStatus

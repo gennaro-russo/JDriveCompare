@@ -84,6 +84,16 @@ else
         }
     </section>
 
+    <section class="card">
+        <h2><span class="ms">wifi</span> Rete e velocità</h2>
+        <label class="toggle">
+            <input type="checkbox" @bind="_reuse" />
+            <span><b>Riusa gli elenchi letti nell'ultima ora</b><br />
+                <small class="muted">Utile dopo un errore o una connessione caduta: non rilegge da capo drive con decine di migliaia di file. Disattivalo se nel frattempo hai spostato o cancellato file.</small></span>
+        </label>
+        <p class="muted small">Cartelle saltate: @string.Join(", ", State.Settings.Current.ExcludedFolders) (<a href="impostazioni">modifica</a>).</p>
+    </section>
+
     @if (_formError != null)
     {
         <p class="err">@_formError</p>
@@ -98,7 +108,7 @@ else
     private List<SourceOption> _sources = [];
     private PickedLocation? _a, _b;
     private string _minSize = "", _types = "tutti", _ext = "";
-    private bool _verify, _takeout;
+    private bool _verify, _takeout, _reuse;
     private string? _formError, _loadError;
 
     private string Description => Kind switch
@@ -116,6 +126,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         State.Changed += OnChanged;
+        _reuse = State.LastFailed;
         try
         {
             _sources = (await Platform.GetSourcesAsync(default)).ToList();
@@ -151,6 +162,8 @@ else
             Verify = _verify,
             UseTakeout = _takeout,
             DateToleranceSeconds = State.Settings.Current.DateToleranceSeconds,
+            ExcludedFolders = State.Settings.Current.ExcludedFolders,
+            ReuseListingMinutes = _reuse ? 60 : 0,
         };
         _ = State.StartAsync(Kind, _a.ToLocation(), Kind == JobKind.Doppioni ? null : _b!.ToLocation(), o);
         await Task.Yield();

@@ -4,6 +4,18 @@
 
 <h1>@Title</h1>
 
+@if (State.IsBusy && State.Net.State != JDriveCompare.Core.Net.ConnectionState.Online)
+{
+    <section class="card warn net">
+        <p class="row"><span class="ms">wifi_off</span> <b>Connessione assente@(State.Net.OfflineSince is { } since ? $" da {Ago(since)}" : "")</b></p>
+        <p class="muted">L'analisi è in pausa e riprende da sola appena torna la rete (tentativo @State.Net.Attempt). Quello che è già stato letto non va perso.</p>
+        <div class="row gap wrap">
+            <button class="btn" @onclick="State.Net.RetryNow"><span class="ms">refresh</span> Riprova ora</button>
+            <button class="btn flat" @onclick="State.Cancel">Annulla l'analisi</button>
+        </div>
+    </section>
+}
+
 @switch (State.Phase)
 {
     case JobPhase.Listing:
@@ -57,8 +69,9 @@
     case JobPhase.Failed:
         <section class="card err-card">
             <p class="row"><span class="ms">error</span> <b>Si è verificato un errore</b></p>
-            <p>@State.Error</p>
-            <button class="btn" @onclick="State.Reset"><span class="ms">arrow_back</span> Torna indietro</button>
+            <pre class="errtext">@State.Error</pre>
+            <p class="muted">Se il problema era la rete, rilancia l'analisi: gli elenchi già letti vengono riusati.</p>
+            <button class="btn primary" @onclick="State.Reset"><span class="ms">replay</span> Nuova analisi</button>
         </section>
         break;
 
@@ -79,6 +92,12 @@
     protected override void OnInitialized() => State.Changed += OnChanged;
     private void OnChanged() => InvokeAsync(StateHasChanged);
     public void Dispose() => State.Changed -= OnChanged;
+
+    private static string Ago(DateTimeOffset t)
+    {
+        var s = DateTimeOffset.Now - t;
+        return s.TotalMinutes < 1 ? $"{(int)s.TotalSeconds} s" : $"{(int)s.TotalMinutes} min";
+    }
 
     private string Title => State.Kind switch
     {

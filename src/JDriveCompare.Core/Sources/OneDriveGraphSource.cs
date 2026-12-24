@@ -38,7 +38,7 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
         return res.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    public override async Task<List<FileEntry>> ListFilesAsync(string root, IProgress<string>? progress, CancellationToken ct)
+    public override async Task<List<FileEntry>> ListFilesAsync(string root, ListContext ctx, IProgress<string>? progress, CancellationToken ct)
     {
         // Il delta dell'intero drive è il modo più veloce di elencare tutto (paginato, senza ricorsione).
         // id della radice: serve se il delta non riporta l'elemento root
@@ -53,16 +53,16 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
         _rootId = rootId;
         try
         {
-            return await ListViaDeltaAsync(root, $"{Api}/me/drive/root/delta?$select=id,name,size,file,folder,root,deleted,parentReference,fileSystemInfo,lastModifiedDateTime", progress, ct);
+            return await ListViaDeltaAsync(root, ctx, $"{Api}/me/drive/root/delta?$select=id,name,size,file,folder,root,deleted,parentReference,fileSystemInfo,lastModifiedDateTime", progress, ct);
         }
         catch (DriveApiException ex) when (ex.Status == 400)
         {
             // se il servizio rifiuta la selezione dei campi, riprovo con la risposta completa
-            return await ListViaDeltaAsync(root, $"{Api}/me/drive/root/delta", progress, ct);
+            return await ListViaDeltaAsync(root, ctx, $"{Api}/me/drive/root/delta", progress, ct);
         }
     }
 
-    private async Task<List<FileEntry>> ListViaDeltaAsync(string root, string? url, IProgress<string>? progress, CancellationToken ct)
+    private async Task<List<FileEntry>> ListViaDeltaAsync(string root, ListContext ctx, string? url, IProgress<string>? progress, CancellationToken ct)
     {
         var items = new List<GraphItem>();
         int pages = 0;
@@ -76,7 +76,7 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
             if (++pages % 5 == 0) progress?.Report($"OneDrive: letti {items.Count:N0} elementi…");
         }
         progress?.Report($"OneDrive: letti {items.Count:N0} elementi.");
-        return BuildEntries(items, root, _rootId);
+        return BuildEntries(items, root, _rootId).Where(e => !ctx.IsExcluded(e.Path)).ToList();
     }
 
     internal sealed record GraphItem(string Id, string Name, string? ParentId, bool IsFolder, bool IsRoot, bool Deleted,

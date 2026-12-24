@@ -181,3 +181,6 @@ h1:focus { outline: none; }
 .summary p { display: block; }
 .summary p .ms { margin-right: 6px; }
 @media (max-width: 420px) { .toolbar .btn .lbl { display: none; } }
+.errtext { white-space: pre-wrap; font-family: inherit; font-size: 13.5px; max-height: 220px; overflow: auto; background: var(--surface); padding: 10px; border-radius: 8px; }
+.card.net { border-color: var(--check); }
+.small { font-size: 13px; }

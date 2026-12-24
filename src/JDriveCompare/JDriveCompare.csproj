@@ -12,8 +12,8 @@
     <ApplicationTitle>JDriveCompare</ApplicationTitle>
     <!-- NON CAMBIARE MAI: package name e firma devono restare uguali per gli aggiornamenti -->
     <ApplicationId>it.jdrivecompare.app</ApplicationId>
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
 

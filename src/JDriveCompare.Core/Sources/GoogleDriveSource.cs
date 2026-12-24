@@ -62,7 +62,7 @@ public sealed class GoogleDriveSource(HttpClient http, IAccessTokenProvider toke
         }
     }
 
-    public override async Task<List<FileEntry>> ListFilesAsync(string root, IProgress<string>? progress, CancellationToken ct)
+    public override async Task<List<FileEntry>> ListFilesAsync(string root, ListContext ctx, IProgress<string>? progress, CancellationToken ct)
     {
         var rootId = await RootIdAsync(ct);
         // Solo i file di cui sei proprietario: sono quelli che occupano il tuo spazio.
@@ -71,7 +71,7 @@ public sealed class GoogleDriveSource(HttpClient http, IAccessTokenProvider toke
         var folders = await ListAllAsync($"mimeType = '{FolderMime}' and trashed = false", progress, ct);
         var known = items.Where(i => i.IsFolder).Select(i => i.Id).ToHashSet();
         items.AddRange(folders.Where(f => !known.Contains(f.Id)));
-        return BuildEntries(items, rootId, root);
+        return BuildEntries(items, rootId, root).Where(e => !ctx.IsExcluded(e.Path)).ToList();
     }
 
     /// <summary>Cartella virtuale per ciò che non sta sotto "Il mio Drive".</summary>

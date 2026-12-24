@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using JDriveCompare.Core.Hashing;
 using JDriveCompare.Core.Models;
+using JDriveCompare.Core.Net;
 
 namespace JDriveCompare.Core.Sources;
 
@@ -68,14 +69,25 @@ public sealed class RcloneSource : IFileSource
             .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    public async Task<List<FileEntry>> ListFilesAsync(string root, IProgress<string>? progress, CancellationToken ct)
+    public async Task<List<FileEntry>> ListFilesAsync(string root, ListContext ctx, IProgress<string>? progress, CancellationToken ct)
     {
         progress?.Report($"rclone: leggo l'elenco di {DisplayPath(root)} (su drive grandi può richiedere minuti)…");
         var args = new List<string> { "lsjson", "-R", "--files-only", "--no-mimetype" };
         if (_remote != null) args.AddRange(["--hash", "--fast-list"]);
+        args.AddRange(RcloneRunner.NetFlags);
+        foreach (var f in ctx.ExcludedFolders) { args.Add("--exclude"); args.Add(f + "/**"); }
         args.Add(Target(root));
-        var json = await _rc.RunAsync(args, ct);
-        return ParseLsjson(json);
+        var (stdout, stderr, exit) = await _rc.RunRawAsync(args, ct);
+        if (exit == 0) return ParseLsjson(stdout);
+        if (ConnectionManager.IsNetworkErrorText(stderr))
+            throw new NetworkException("Rete non disponibile durante la lettura di " + DisplayPath(root) + ". " + RcloneRunner.Summarize(stderr));
+        // errori su singole cartelle (es. cartelle protette): tengo l'elenco parziale e avviso
+        List<FileEntry> partial;
+        try { partial = ParseLsjson(stdout); }
+        catch (JsonException) { throw new InvalidOperationException("Errore di rclone: " + RcloneRunner.Summarize(stderr)); }
+        var errs = RcloneRunner.ErrorLines(stderr);
+        ctx.Warnings.Add($"{DisplayPath(root)}: {errs.Count} cartelle non leggibili, i loro file non sono nell'analisi. Prima: {string.Join(" | ", errs.Take(3).Select(RcloneRunner.Shorten))}");
+        return partial;
     }
 
     internal static List<FileEntry> ParseLsjson(string json)
@@ -121,8 +133,19 @@ public sealed class RcloneSource : IFileSource
             {
                 var args = new List<string> { "hashsum", hashType, "--files-from-raw", list, "--checkers", "8" };
                 if (_remote != null) args.Add("--download");
+                args.AddRange(RcloneRunner.NetFlags);
                 args.Add(Target(root));
-                var txt = await _rc.RunAsync(args, ct, allowFail: true);
+                // se cade la rete a metà, aspetto e ripeto solo questo blocco: gli hash già calcolati restano
+                async Task<string> RunChunk(CancellationToken c)
+                {
+                    var (o, e, x) = await _rc.RunRawAsync(args, c);
+                    if (x != 0 && ConnectionManager.IsNetworkErrorText(e))
+                        throw new NetworkException(RcloneRunner.Summarize(e));
+                    return o;
+                }
+                var txt = _rc.Net != null
+                    ? await _rc.Net.RunAsync(RunChunk, "la verifica hash", null, ct)
+                    : await RunChunk(ct);
                 foreach (var (path, h) in ParseHashsum(txt))
                     if (byPath.TryGetValue(path, out var fe)) res[fe] = h;
             }
@@ -156,9 +179,41 @@ public sealed class RcloneSource : IFileSource
 }
 
 /// <summary>Esegue rclone come processo esterno.</summary>
-public sealed class RcloneRunner(string exe, string? configPath = null)
+public sealed class RcloneRunner(string exe, string? configPath = null, ConnectionManager? net = null)
 {
     public string Exe { get; } = exe;
+    public ConnectionManager? Net { get; } = net;
+
+    /// <summary>Tentativi e timeout di rete di rclone (prima che intervenga la gestione connessioni dell'app).</summary>
+    public static readonly string[] NetFlags = ["--low-level-retries", "10", "--contimeout", "30s", "--timeout", "5m"];
+
+    public static List<string> ErrorLines(string err) => err.Split('\n')
+        .Select(l => l.Trim()).Where(l => l.Contains("ERROR", StringComparison.Ordinal) || l.Contains("Failed", StringComparison.Ordinal)).ToList();
+
+    public static string Shorten(string line)
+    {
+        var i = line.IndexOf(" : ", StringComparison.Ordinal);
+        if (i > 0) line = line[(i + 3)..];
+        return line.Length > 160 ? line[..160] + "…" : line;
+    }
+
+    /// <summary>Riassume l'output di errore di rclone: prime righe e numero totale.</summary>
+    public static string Summarize(string err)
+    {
+        var lines = ErrorLines(err);
+        if (lines.Count == 0) lines = err.Split('\n').Where(l => l.Trim().Length > 0 && !l.Contains("NOTICE: Config file")).ToList();
+        var head = string.Join("\n", lines.Take(3).Select(Shorten));
+        return lines.Count > 3 ? $"{head}\n(+{lines.Count - 3} altri errori simili)" : head;
+    }
+
+    public async Task<(string Out, string Err, int Exit)> RunRawAsync(IEnumerable<string> args, CancellationToken ct)
+    {
+        using var p = Start(args);
+        var outTask = p.StandardOutput.ReadToEndAsync(ct);
+        var errTask = p.StandardError.ReadToEndAsync(ct);
+        await WaitAsync(p, ct);
+        return (await outTask, await errTask, p.ExitCode);
+    }
 
     private ProcessStartInfo Psi(IEnumerable<string> args)
     {
@@ -185,7 +240,10 @@ public sealed class RcloneRunner(string exe, string? configPath = null)
         var output = await outTask;
         var err = await errTask;
         if (p.ExitCode != 0 && !allowFail)
-            throw new InvalidOperationException("Errore di rclone: " + CleanErr(err));
+        {
+            if (ConnectionManager.IsNetworkErrorText(err)) throw new NetworkException("Rete non disponibile. " + Summarize(err));
+            throw new InvalidOperationException("Errore di rclone: " + Summarize(err));
+        }
         return output;
     }
 

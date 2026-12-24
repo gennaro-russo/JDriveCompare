@@ -14,9 +14,12 @@ public sealed class WindowsPlatform : IPlatform
     private readonly SettingsStore _settings;
     private RcloneRunner _rc;
 
-    public WindowsPlatform(SettingsStore settings, string dataDir)
+    private readonly JDriveCompare.Core.Net.ConnectionManager _net;
+
+    public WindowsPlatform(SettingsStore settings, string dataDir, JDriveCompare.Core.Net.ConnectionManager net)
     {
         _settings = settings;
+        _net = net;
         DataDir = dataDir;
         _rc = CreateRunner();
     }
@@ -38,7 +41,7 @@ public sealed class WindowsPlatform : IPlatform
             var local = Path.Combine(AppContext.BaseDirectory, "rclone.exe");
             path = File.Exists(local) ? local : "rclone";
         }
-        return new RcloneRunner(path, _settings.Current.RcloneConfig);
+        return new RcloneRunner(path, _settings.Current.RcloneConfig, _net);
     }
 
     public void SettingsChanged() => _rc = CreateRunner();

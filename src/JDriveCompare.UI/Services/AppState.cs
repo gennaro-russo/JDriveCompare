@@ -1,6 +1,7 @@
 using JDriveCompare.Core;
 using JDriveCompare.Core.Analysis;
 using JDriveCompare.Core.Models;
+using JDriveCompare.Core.Net;
 using JDriveCompare.Core.Sources;
 
 namespace JDriveCompare.UI.Services;
@@ -10,12 +11,27 @@ public enum JobKind { Cerca, Confronta, Doppioni }
 public enum JobPhase { Idle, Listing, AwaitingConfirm, Verifying, Done, Failed, Cancelled }
 
 /// <summary>Stato condiviso dell'app: analisi in corso e ultimo risultato.</summary>
-public sealed class AppState(SettingsStore settings)
+public sealed class AppState
 {
-    private readonly CompareEngine _engine = new();
+    private CompareEngine _engine;
     private CancellationTokenSource? _cts;
+    private readonly string _cacheDir;
 
-    public SettingsStore Settings { get; } = settings;
+    public AppState(SettingsStore settings, ConnectionManager net, IPlatform platform)
+    {
+        Settings = settings;
+        Net = net;
+        _cacheDir = Path.Combine(platform.DataDir, "elenchi");
+        _engine = new CompareEngine(net, _cacheDir);
+        // lo stato della rete compare subito nell'interfaccia
+        net.Changed += Notify;
+    }
+
+    public SettingsStore Settings { get; }
+    public ConnectionManager Net { get; }
+
+    /// <summary>Elimina gli elenchi salvati su disco.</summary>
+    public void ClearListingCache() => new ListingCache(_cacheDir).Clear();
     public JobPhase Phase { get; private set; } = JobPhase.Idle;
     public JobKind Kind { get; private set; }
     public List<string> Log { get; } = [];
@@ -54,6 +70,9 @@ public sealed class AppState(SettingsStore settings)
 
     private void Notify() => Changed?.Invoke();
 
+    /// <summary>L'ultima analisi è fallita: al prossimo avvio conviene riusare gli elenchi già letti.</summary>
+    public bool LastFailed => Phase == JobPhase.Failed;
+
     private void AddLog(string s)
     {
         lock (Log)
@@ -68,6 +87,7 @@ public sealed class AppState(SettingsStore settings)
     {
         if (IsBusy) return;
         _cts = new CancellationTokenSource();
+        _engine = new CompareEngine(Net, _cacheDir);
         Kind = kind;
         Phase = JobPhase.Listing;
         Log.Clear();
@@ -88,6 +108,7 @@ public sealed class AppState(SettingsStore settings)
                 JobKind.Confronta => await Task.Run(() => _engine.CompareAsync(a, b!, o, progress, _cts.Token)),
                 _ => await Task.Run(() => _engine.DuplicatesAsync(a, o, progress, _cts.Token)),
             };
+            foreach (var w in _engine.Warnings) Result.Notes.Add(w);
             if (Result.PendingVerify != null)
             {
                 Phase = JobPhase.AwaitingConfirm;
