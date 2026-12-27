@@ -6,18 +6,26 @@
 <h1>Confronta i tuoi drive</h1>
 <p class="muted">Controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. L'app legge soltanto: non cancella e non modifica nulla.</p>
 
+@if (Platform.UsesRclone)
+{
+    <button class="action-card" style="width:100%" @onclick='() => Open("analisi/telefono")'>
+        <span class="ms big c-blue">smartphone</span>
+        <b>Posso cancellare i video dal telefono?</b>
+        <span>Collega il telefono con il cavo: controlla quali video sono già su OneDrive, senza copiarli sul PC.</span>
+    </button>
+}
 <div class="cards3">
-    <button class="action-card" @onclick='() => Nav.NavigateTo("analisi/cerca")'>
+    <button class="action-card" @onclick='() => Open("analisi/cerca")'>
         <span class="ms big c-blue">travel_explore</span>
         <b>Cerca nell'altro drive</b>
         <span>I file di questa cartella esistono, ovunque, nell'altro drive? Anche se rinominati.</span>
     </button>
-    <button class="action-card" @onclick='() => Nav.NavigateTo("analisi/confronta")'>
+    <button class="action-card" @onclick='() => Open("analisi/confronta")'>
         <span class="ms big c-green">compare</span>
         <b>Confronta due cartelle</b>
         <span>File per file sullo stesso percorso: uguali, diversi, solo da una parte.</span>
     </button>
-    <button class="action-card" @onclick='() => Nav.NavigateTo("analisi/doppioni")'>
+    <button class="action-card" @onclick='() => Open("analisi/doppioni")'>
         <span class="ms big c-orange">content_copy</span>
         <b>Trova doppioni</b>
         <span>Copie dello stesso file dentro un drive e spazio che puoi recuperare.</span>
@@ -68,6 +76,13 @@
 </section>
 
 @code {
+    // chiude la schermata dell'analisi precedente (se non è in corso) e apre quella nuova
+    private void Open(string page)
+    {
+        State.Reset();
+        Nav.NavigateTo(page);
+    }
+
     private List<SourceOption> _sources = [];
     private bool _loading = true;
     private string? _error;

@@ -52,6 +52,9 @@ public static class HashTypes
 
 public static class MediaTypes
 {
+    public static readonly HashSet<string> Video = new(StringComparer.OrdinalIgnoreCase)
+        { "mp4","mov","m4v","avi","mkv","3gp","3g2","mts","m2ts","wmv","webm","mpg","mpeg" };
+
     public static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
     {
         "jpg","jpeg","png","heic","heif","gif","webp","bmp","tif","tiff",

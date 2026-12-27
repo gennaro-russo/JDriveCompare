@@ -10,13 +10,17 @@
     <RootNamespace>JDriveCompare.Windows</RootNamespace>
     <AssemblyName>JDriveCompare</AssemblyName>
     <ApplicationIcon>appicon.ico</ApplicationIcon>
-    <Version>1.0.2</Version>
-    <FileVersion>1.0.2.3</FileVersion>
+    <Version>1.1.0</Version>
+    <FileVersion>1.1.0.4</FileVersion>
     <Product>JDriveCompare</Product>
     <Company>Gennaro Russo</Company>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.20" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- MediaDevices 1.10.2 (licenza MIT): lettura del telefono via USB/MTP -->
+    <Reference Include="MediaDevices" HintPath="..\..\lib\MediaDevices\MediaDevices.dll" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\JDriveCompare.UI\JDriveCompare.UI.csproj" />

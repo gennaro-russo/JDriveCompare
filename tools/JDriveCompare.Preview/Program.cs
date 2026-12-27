@@ -65,6 +65,7 @@ sealed class PreviewPlatform(string kind) : IPlatform
         [
             new SourceOption(g, "gdrive  (Google Drive)", "add_to_drive", "Google Drive: hash MD5."),
             new SourceOption(od, "onedrive  (OneDrive)", "cloud", "OneDrive: hash QuickXor."),
+            new SourceOption(new PhoneUsbSource(new DemoPhone()), "OPPO  (USB)", "smartphone", "Letto dal cavo in sola lettura: tienilo sbloccato durante l'analisi.", "Memoria interna/DCIM"),
         ];
     }
 
@@ -118,4 +119,14 @@ sealed class MemSource(string id, string name, string hash) : IFileSource
         return r;
     }
     public Task<Stream?> OpenReadAsync(string root, FileEntry file, CancellationToken ct) => Task.FromResult<Stream?>(null);
+}
+
+sealed class DemoPhone : IPhoneConnector, IPhoneSession
+{
+    public string DeviceId => "demo"; public string Name => "OPPO";
+    public IPhoneSession Connect() => this;
+    public IEnumerable<string> Folders(string p) => p switch { "" => ["Memoria interna"], "Memoria interna" => ["DCIM"], "Memoria interna/DCIM" => ["Camera"], _ => [] };
+    public IEnumerable<PhoneFile> Files(string p) => p.EndsWith("Camera") ? [new(p + "/VID_1.mp4", 1234567, null, "1")] : [];
+    public Stream Open(PhoneFile f) => new MemoryStream(new byte[f.Size]);
+    public void Dispose() { }
 }

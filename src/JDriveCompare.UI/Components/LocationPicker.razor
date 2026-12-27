@@ -38,7 +38,7 @@
     private async Task OnSourceChanged(ChangeEventArgs e)
     {
         var opt = Sources.FirstOrDefault(s => s.Id == (string?)e.Value);
-        await ValueChanged.InvokeAsync(new PickedLocation(opt, ""));
+        await ValueChanged.InvokeAsync(new PickedLocation(opt, opt?.DefaultPath ?? ""));
     }
 
     private async Task OnPathChanged(ChangeEventArgs e) =>

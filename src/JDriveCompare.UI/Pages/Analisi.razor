@@ -25,7 +25,15 @@ else
         <p class="card err">@_loadError <a href="impostazioni">Impostazioni</a></p>
     }
 
+    @if (_usbMissing)
+    {
+        <p class="card warn">Nessun telefono pronto. Collegalo con il cavo, sbloccalo, scegli <b>«Trasferimento file»</b> nella notifica USB e premi «Aggiorna sorgenti».</p>
+    }
     <section class="card">
+        @if (Platform.UsesRclone)
+        {
+            <button class="btn" disabled="@_loading" @onclick="LoadSources"><span class="ms">refresh</span> @(_loading ? "Cerco…" : "Aggiorna sorgenti")</button>
+        }
         @if (Kind == JobKind.Doppioni)
         {
             <LocationPicker Label="Dove cercare i doppioni" Sources="_sources" @bind-Value="_a" />
@@ -59,6 +67,7 @@ else
                 <select @bind="_types">
                     <option value="tutti">Tutti</option>
                     <option value="media">Solo foto e video</option>
+                    <option value="video">Solo video</option>
                     <option value="custom">Estensioni a scelta…</option>
                 </select>
             </div>
@@ -120,23 +129,51 @@ else
 
     protected override void OnParametersSet()
     {
-        Kind = Tipo?.ToLowerInvariant() switch { "confronta" => JobKind.Confronta, "doppioni" => JobKind.Doppioni, _ => Kind };
+        Kind = Tipo?.ToLowerInvariant() switch { "confronta" => JobKind.Confronta, "doppioni" => JobKind.Doppioni, "telefono" or "cerca" => JobKind.Cerca, _ => Kind };
     }
 
     protected override async Task OnInitializedAsync()
     {
         State.Changed += OnChanged;
         _reuse = State.LastFailed;
+        await LoadSources();
+    }
+
+    private bool Usb => Tipo?.ToLowerInvariant() == "telefono";
+    private bool _usbMissing, _loading;
+
+    private async Task LoadSources()
+    {
+        if (_loading) return;
+        _loading = true;
+        _loadError = null;
         try
         {
             _sources = (await Platform.GetSourcesAsync(default)).ToList();
-            if (_sources.Count > 0)
-            {
-                _a = new PickedLocation(_sources[0], "");
-                _b = new PickedLocation(_sources.Count > 1 ? _sources[1] : _sources[0], "");
-            }
+            // le scelte già fatte restano, agganciate alle sorgenti appena rilette
+            _a = Relink(_a) ?? (_sources.Count > 0 ? Pick(_sources[0]) : null);
+            _b = Relink(_b) ?? (_sources.Count > 0 ? Pick(_sources.Count > 1 ? _sources[1] : _sources[0]) : null);
+            if (Usb) ApplyPhonePreset();
         }
         catch (Exception ex) { _loadError = ex.Message; }
+        _loading = false;
+    }
+
+    private static PickedLocation Pick(SourceOption o) => new(o, o.DefaultPath);
+
+    private PickedLocation? Relink(PickedLocation? l) =>
+        l?.Option != null && _sources.FirstOrDefault(s => s.Id == l.Option.Id) is { } o
+            ? new PickedLocation(o, l.Path.Length > 0 ? l.Path : o.DefaultPath) : null;
+
+    /// <summary>Telefono (DCIM) → tutto OneDrive, solo video, con verifica del contenuto.</summary>
+    private void ApplyPhonePreset()
+    {
+        var phone = _sources.FirstOrDefault(s => s.IsPhone && s.DefaultPath.Length > 0);
+        _usbMissing = phone == null;
+        if (phone != null) _a = Pick(phone);
+        if (_sources.FirstOrDefault(s => s.IsOneDrive) is { } od) _b = Pick(od);
+        _types = "video";
+        _verify = true;
     }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
@@ -155,7 +192,7 @@ else
         {
             MinSize = Format.ParseSize(_minSize),
             MediaOnly = _types == "media",
-            Extensions = _types == "custom"
+            Extensions = _types == "video" ? MediaTypes.Video : _types == "custom"
                 ? _ext.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(x => x.TrimStart('.').ToLowerInvariant()).ToHashSet()
                 : null,

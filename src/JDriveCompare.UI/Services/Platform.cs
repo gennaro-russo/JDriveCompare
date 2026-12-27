@@ -6,8 +6,10 @@ using JDriveCompare.Core.Update;
 namespace JDriveCompare.UI.Services;
 
 /// <summary>Una sorgente selezionabile nell'interfaccia.</summary>
-public sealed record SourceOption(IFileSource Source, string Label, string Icon, string? Hint = null)
+public sealed record SourceOption(IFileSource Source, string Label, string Icon, string? Hint = null, string DefaultPath = "")
 {
+    public bool IsPhone => Source is PhoneUsbSource;
+    public bool IsOneDrive => Source.Id == "onedrive" || Source is RcloneSource { RemoteType: "onedrive" };
     public string Id => Source.Id;
 }
 

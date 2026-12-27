@@ -56,6 +56,24 @@ public sealed class WindowsPlatform : IPlatform
             .ToList();
         res.Add(new SourceOption(new RcloneSource(_rc, null), "Cartella del PC", "computer",
             "Una cartella sul disco, ad esempio un'esportazione di Google Takeout estratta."));
+        res.AddRange(await Task.Run(FindPhones, ct));
+        return res;
+    }
+
+    private static List<SourceOption> FindPhones()
+    {
+        var res = new List<SourceOption>();
+        List<MtpPhone> phones;
+        try { phones = MtpPhone.Find(); }
+        catch (Exception) { return res; } // servizio dispositivi portatili non disponibile
+        foreach (var p in phones)
+        {
+            string? dcim = null;
+            try { dcim = p.FindDcim(); } catch (Exception) { }
+            res.Add(new SourceOption(new PhoneUsbSource(p), $"{p.Name}  (USB)", "smartphone",
+                dcim != null ? "Letto dal cavo in sola lettura: tienilo sbloccato durante l'analisi." : PhoneUsbSource.NotReady,
+                dcim ?? ""));
+        }
         return res;
     }
 

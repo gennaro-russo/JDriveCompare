@@ -5,7 +5,7 @@
             <button class="btn icon flat" @onclick="OnClose"><span class="ms">close</span></button>
         </header>
         <div class="crumbs">
-            <button class="crumb" @onclick='() => Go("")'><span class="ms">@(Source.IsRemote ? "cloud" : "computer")</span> @Source.DisplayName</button>
+            <button class="crumb" @onclick='() => Go("")'><span class="ms">@(Source is PhoneUsbSource ? "smartphone" : Source.IsRemote ? "cloud" : "computer")</span> @Source.DisplayName</button>
             @foreach (var (name, path) in Crumbs())
             {
                 <span class="ms sep">chevron_right</span>

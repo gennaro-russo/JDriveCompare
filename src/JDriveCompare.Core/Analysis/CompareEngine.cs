@@ -231,6 +231,9 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         await ComputeAsync(r.Source, plan.NeedA, plan.HashType, progress, ct);
         await ComputeAsync(r.Destination, plan.NeedB, plan.HashType, progress, ct);
         ApplySearchVerify(r, plan.HashType);
+        int unread = plan.NeedA.Concat(plan.NeedB).Count(f => !f.Hashes.ContainsKey(plan.HashType));
+        if (unread > 0)
+            r.Notes.Add($"{unread} file non sono stati letti per intero (cavo o rete interrotti): restano non verificati e fuori dai cancellabili. Ripeti l'analisi.");
         r.PendingVerify = null;
         r.Verified = true;
         r.HashUsed = plan.HashType;
