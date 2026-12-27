@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Il repository usa il formato SHA-256, che SourceLink di .NET non supporta ancora -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+  </PropertyGroup>
+</Project>

@@ -8,7 +8,19 @@
     <link rel="stylesheet" href="_content/JDriveCompare.UI/app.css" />
 </head>
 <body>
-    <div id="app"></div>
-    <script src="_framework/blazor.webview.js" autostart="true"></script>
+    <div id="app"><p id="avvio" style="font-family:sans-serif;padding:80px 24px;text-align:center">Avvio di JDriveCompare…</p></div>
+    <div id="blazor-error-ui" style="display:none;position:fixed;bottom:0;left:0;right:0;padding:16px;background:#fce8e6;color:#5f1510;font-family:sans-serif;z-index:99">Si è verificato un errore. Chiudi e riapri l'app.</div>
+    <script>
+        // mai più una schermata bianca muta: l'errore di avvio si legge sullo schermo
+        function erroreAvvio(t) {
+            var p = document.getElementById('avvio');
+            if (p) p.textContent = "JDriveCompare non riesce ad avviarsi. Fai uno screenshot di questo messaggio: " + t + " · " + navigator.userAgent;
+        }
+        window.addEventListener('error', function (e) { erroreAvvio(e.message || 'file non caricato'); }, true);
+        window.addEventListener('unhandledrejection', function (e) { erroreAvvio(String(e.reason)); });
+        setTimeout(function () { erroreAvvio('nessuna risposta dopo 40 secondi'); }, 40000);
+    </script>
+    <!-- autostart="false" è obbligatorio: su Android è MAUI a chiamare Blazor.start() dopo aver preparato window.external -->
+    <script src="_framework/blazor.webview.js" autostart="false"></script>
 </body>
 </html>
