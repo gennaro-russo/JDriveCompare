@@ -127,6 +127,7 @@ sealed class DemoPhone : IPhoneConnector, IPhoneSession
     public string DeviceId => "demo"; public string Name => "OPPO";
     public IPhoneSession Connect(bool write = false) => this;
     private readonly List<string> _f = ["VID_1.mp4", "VID_2.mp4"];
+    public bool Exists(string p) => _f.Contains(Path.GetFileName(p));
     public void Delete(PhoneFile f) => _f.Remove(f.Id);
     public IEnumerable<string> Folders(string p) => p switch { "" => ["Memoria interna"], "Memoria interna" => ["DCIM"], "Memoria interna/DCIM" => ["Camera"], _ => [] };
     public IEnumerable<PhoneFile> Files(string p) => p.EndsWith("Camera") ? [.. _f.Select(n => new PhoneFile(p + "/" + n, 1234567, new DateTimeOffset(2026,1,1,0,0,0,TimeSpan.Zero), n))] : [];

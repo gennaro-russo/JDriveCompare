@@ -13,6 +13,7 @@ public interface IPhoneSession : IDisposable
     IEnumerable<PhoneFile> Files(string path);
     Stream Open(PhoneFile file);
     void Delete(PhoneFile file);
+    bool Exists(string path);
 }
 
 public interface IPhoneConnector
@@ -32,30 +33,70 @@ public sealed class PhoneUsbSource(IPhoneConnector phone) : IFileSource, IFileDe
     public bool IsPermanent => true;
     public string TrashNote => "Dal telefono la cancellazione è DEFINITIVA: non c'è un cestino. Resta la copia verificata.";
 
-    public Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, CancellationToken ct) => UseAsync(s =>
+    internal TimeSpan Pause { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Il telefono può rifiutare una cancellazione senza dare errore, o smettere di rispondere dopo un po':
+    /// si controlla ogni file, si riapre il collegamento a gruppi e si riprova ciò che è rimasto.
+    /// </summary>
+    public async Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, Action<FileEntry> confirmed, CancellationToken ct)
     {
+        const string stuck = "il telefono non accetta più cancellazioni. Sbloccalo, stacca e ricollega il cavo, scegli «Trasferimento file» e riprova";
         long total = files.Sum(f => f.Size), done = 0;
-        int n = 0, failures = 0;
-        string? last = null;
-        foreach (var f in files)
+        int n = 0, stalls = 0;
+        var queue = new Queue<FileEntry>(files);
+        var tries = new Dictionary<FileEntry, int>(ReferenceEqualityComparer.Instance);
+        while (queue.Count > 0)
         {
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new HashProgress(n, files.Count, done, total, f.Path));
+            int before = n;
             try
             {
-                s.Delete(new PhoneFile(PathUtil.Combine(root, f.Path), f.Size, f.ModTime, f.Id ?? ""));
-                failures = 0;
+                await UseAsync(s =>
+                {
+                    for (int i = 0, refused = 0; i < 40 && refused < 2 && queue.Count > 0; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var f = queue.Peek();
+                        progress?.Report(new HashProgress(n, files.Count, done, total, f.Path));
+                        var path = PathUtil.Combine(root, f.Path);
+                        bool gone = false;
+                        try
+                        {
+                            s.Delete(new PhoneFile(path, f.Size, f.ModTime, f.Id ?? ""));
+                            gone = !s.Exists(path);
+                        }
+                        catch (Exception ex) when (IsDeviceError(ex)) { }
+                        queue.Dequeue();
+                        if (gone)
+                        {
+                            confirmed(f);
+                            refused = 0;
+                            n++;
+                            done += f.Size;
+                            continue;
+                        }
+                        if (n > before)
+                        {
+                            // prima funzionava: è il collegamento a essersi esaurito, non il file. Si riapre e si riprova.
+                            queue.Enqueue(f);
+                            break;
+                        }
+                        refused++;
+                        // in coda, per riprovarlo con un collegamento nuovo
+                        if ((tries[f] = tries.GetValueOrDefault(f) + 1) < 3) queue.Enqueue(f);
+                    }
+                    return true;
+                }, ct, write: true);
             }
-            catch (Exception ex) when (IsDeviceError(ex))
-            {
-                last = ex.Message;
-                if (++failures >= 3) throw new IOException(last);
-            }
-            n++;
-            done += f.Size;
+            catch (InvalidOperationException) { /* collegamento perso: si riprova sotto */ }
+            if (n > before) { stalls = 0; continue; }
+            if (queue.Count == 0) break;
+            if (++stalls >= 4) throw new InvalidOperationException(stuck);
+            await Task.Delay(Pause * stalls, ct);
         }
-        return true;
-    }, ct, write: true);
+        if (n < files.Count) throw new InvalidOperationException(stuck);
+    }
 
     // MTP gestisce una sola operazione alla volta
     private readonly SemaphoreSlim _gate = new(1, 1);

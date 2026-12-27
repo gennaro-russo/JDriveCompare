@@ -12,9 +12,10 @@ public class PhoneTests
         public Dictionary<string, byte[]> F = new();
         public int OpenedAt, UnplugAfter = int.MaxValue; public bool Truncate, Locked;
         public string DeviceId => "oppo"; public string Name => "OPPO";
-        public int Deleted, FailDelete = int.MaxValue; public bool Wrote;
-        public void Delete(PhoneFile f) { if (!Wrote) throw new IOException("sola lettura"); if (Deleted >= FailDelete) throw new IOException("scollegato"); Deleted++; F.Remove(f.Path); }
-        public IPhoneSession Connect(bool write = false) => (Wrote = write) == write && Locked ? throw new IOException("bloccato") : this;
+        public int Deleted, FailDelete = int.MaxValue, PerSession = int.MaxValue, Sessions; public bool Wrote, DeadAfterDelete; private int _now;
+        public bool Exists(string x) => F.ContainsKey(x);
+        public void Delete(PhoneFile f) { if (!Wrote) throw new IOException("sola lettura"); if (Deleted >= FailDelete) throw new IOException("scollegato"); if (_now++ >= PerSession) return; Deleted++; F.Remove(f.Path); }
+        public IPhoneSession Connect(bool write = false) => (Wrote = write) == write && (_now = 0) == 0 && (write ? ++Sessions : 0) >= 0 && (Locked || (DeadAfterDelete && !write && Deleted > 0)) ? throw new IOException("bloccato") : this;
         public void Dispose() { }
         private IEnumerable<string> Rel(string p) => F.Keys.Select(k => PathUtil.RelativeTo(k, p)).Where(r => !string.IsNullOrEmpty(r))!;
         public IEnumerable<string> Folders(string p) => Rel(p).Where(r => r.Contains('/')).Select(r => r.Split('/')[0]).Distinct();
@@ -43,7 +44,7 @@ public class PhoneTests
     private static async Task<SearchResult> Run(FakePhone p, FakeSource od)
     {
         var e = new CompareEngine(new ConnectionManager(new Online()));
-        var r = await e.SearchAsync(new Location(new PhoneUsbSource(p), "Memoria interna/DCIM"), new Location(od, ""),
+        var r = await e.SearchAsync(new Location(new PhoneUsbSource(p) { Pause = TimeSpan.Zero }, "Memoria interna/DCIM"), new Location(od, ""),
             new AnalysisOptions { Verify = true, Extensions = JDriveCompare.Core.Models.MediaTypes.Video }, null, default);
         await e.VerifySearchAsync(r, null, default);
         return r;
@@ -137,5 +138,45 @@ public class PhoneTests
         od.Add("Takeout/a.jpg", B(50, 3));
         Assert.Equal(1, await N(pc, @"C:\Users\genna\OneDrive\Rullino"));
         Assert.Equal(1, await N(od, "Rullino"));
+    }
+
+    private static (FakePhone, FakeSource) Many(int n)
+    {
+        var p = new FakePhone(); var od = new FakeSource("rclone:onedrive", true, "quickxor");
+        for (int i = 0; i < n; i++) { p.F[$"{Cam}v{i}.mp4"] = B(100 + i, 3); od.Add($"V/v{i}.mp4", B(100 + i, 3)); }
+        return (p, od);
+    }
+
+    [Fact]
+    public async Task Delete_PhoneSilentlyStops_ReconnectsAndFinishes()
+    {
+        // il caso reale: dopo un po' il telefono ignora le cancellazioni senza dare errore
+        var (p, od) = Many(120); p.PerSession = 17;
+        var d = await Del(await Run(p, od));
+        Assert.Equal((120, 0, 0), (d.Deleted.Count, d.Kept.Count, p.F.Count));
+        Assert.True(p.Sessions > 5);
+    }
+
+    [Fact]
+    public async Task Delete_PhoneAlwaysRefuses_SaysSo()
+    {
+        var (p, od) = Many(5); p.PerSession = 0;
+        var d = await Del(await Run(p, od));
+        Assert.Empty(d.Deleted);
+        Assert.All(d.Kept, k => Assert.Contains("non accetta", k.Why));
+        Assert.Equal(5, p.F.Count);
+    }
+
+    [Fact]
+    public async Task Delete_CannotReread_StillReportsWhatIsGone_ThenAlreadyGone()
+    {
+        var (p, od) = Many(10); var r = await Run(p, od);
+        p.DeadAfterDelete = true; p.FailDelete = 6;
+        var d = await Del(r);
+        Assert.Equal((6, 4), (d.Deleted.Count, d.Kept.Count));
+        var (p2, od2) = Many(10); var r2 = await Run(p2, od2);
+        for (int i = 0; i < 4; i++) p2.F.Remove($"{Cam}v{i}.mp4");
+        var d2 = await Del(r2);
+        Assert.Equal((6, 4, 0, 0), (d2.Deleted.Count, d2.AlreadyGone, d2.Kept.Count, r2.Rows.Count));
     }
 }

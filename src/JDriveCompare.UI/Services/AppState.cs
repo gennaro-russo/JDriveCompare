@@ -187,7 +187,7 @@ public sealed class AppState
             AddLog($"Cancellati {LastDelete.Deleted.Count} file.");
         }
         catch (OperationCanceledException) { Error = "Annullato prima di cancellare: nessun file toccato."; }
-        catch (Exception ex) { Error = "Nessun file cancellato: " + ex.Message; AddLog(Error); }
+        catch (Exception ex) { Error = "Cancellazione non completata: " + ex.Message + " Ripeti l'analisi per vedere quali file restano."; AddLog(Error); }
         Phase = JobPhase.Done;
         Notify();
     }

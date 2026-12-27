@@ -35,7 +35,7 @@ public sealed class RcloneSource : IFileSource, IFileDeleter
         : RemoteType == "drive" ? "I file vanno nel Cestino di Google Drive, da cui spariscono dopo 30 giorni. Lo spazio si libera svuotandolo."
         : "I file vanno nel Cestino di OneDrive, da cui si recuperano di norma entro 30 giorni.";
 
-    public async Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, CancellationToken ct)
+    public async Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, Action<FileEntry> confirmed, CancellationToken ct)
     {
         if (!CanDelete) throw new InvalidOperationException("Da questa sorgente l'app non può cancellare.");
         long total = files.Sum(f => f.Size), done = 0;

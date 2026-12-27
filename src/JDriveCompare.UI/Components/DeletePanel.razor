@@ -4,6 +4,10 @@
 {
     <section class="card ok">
         <p><span class="ms c-green">check_circle</span> <b>Cancellati @Format.Count(d.Deleted.Count) file, liberati @Format.Bytes(d.Bytes).</b></p>
+        @if (d.AlreadyGone > 0)
+        {
+            <p>Altri @Format.Count(d.AlreadyGone) erano già stati cancellati prima.</p>
+        }
         @if (d.Kept.Count > 0)
         {
             <p>@Format.Count(d.Kept.Count) lasciati dov'erano:</p>

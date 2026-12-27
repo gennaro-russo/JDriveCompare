@@ -57,7 +57,8 @@ public interface IFileDeleter
     bool IsPermanent { get; }
     /// <summary>Dove finiscono i file cancellati, da mostrare prima della conferma.</summary>
     string TrashNote { get; }
-    Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, CancellationToken ct);
+    /// <param name="confirmed">Chiamata per ogni file di cui si è già controllato che non c'è più (facoltativo).</param>
+    Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, Action<FileEntry> confirmed, CancellationToken ct);
 }
 
 public static class PathUtil

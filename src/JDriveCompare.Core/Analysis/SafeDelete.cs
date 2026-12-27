@@ -6,6 +6,8 @@ namespace JDriveCompare.Core.Analysis;
 
 public sealed record DeleteOutcome(int Requested, List<MatchRow> Deleted, List<(MatchRow Row, string Why)> Kept)
 {
+    /// <summary>File che non c'erano già più prima di cominciare.</summary>
+    public int AlreadyGone { get; init; }
     public long Bytes => Deleted.Sum(x => x.Source.Size);
 }
 
@@ -38,18 +40,24 @@ public static class SafeDelete
         var dst = await Now(r.Destination, ct);
         var src = await Now(r.Source, ct);
         var ready = new List<MatchRow>();
+        var already = new List<MatchRow>();
         foreach (var x in rows)
         {
-            var why = src[x.Source.Path].Count() != 1 || !Same(src[x.Source.Path].First(), x.Source) ? "nel frattempo è cambiato o non c'è più"
+            if (!src.Contains(x.Source.Path)) { already.Add(x); continue; }
+            var why = src[x.Source.Path].Count() != 1 || !Same(src[x.Source.Path].First(), x.Source) ? "nel frattempo è cambiato"
                 : dst[x.Match!.Path].Count() != 1 || !Same(dst[x.Match.Path].First(), x.Match) ? "la copia non c'è più o è cambiata"
                 : null;
             if (why == null) ready.Add(x); else kept.Add((x, why));
         }
-        if (ready.Count == 0) return new(chosen.Count, [], kept);
+        // già spariti prima (per esempio in una cancellazione interrotta): non sono più da mostrare
+        var goneBefore = already.ToHashSet();
+        r.Rows.RemoveAll(goneBefore.Contains);
+        if (ready.Count == 0) return new(chosen.Count, [], kept) { AlreadyGone = already.Count };
         beforeDelete?.Invoke(ready);
         log?.Report($"Cancello {ready.Count:N0} file…");
         string? error = null;
-        try { await del.DeleteAsync(r.Source.Root, ready.Select(x => x.Source).ToList(), progress, ct); }
+        var sure = new HashSet<FileEntry>(ReferenceEqualityComparer.Instance);
+        try { await del.DeleteAsync(r.Source.Root, ready.Select(x => x.Source).ToList(), progress, f => sure.Add(f), ct); }
         catch (OperationCanceledException) { error = "cancellazione interrotta"; }
         catch (Exception ex) when (ex is InvalidOperationException or NetworkException or IOException or UnauthorizedAccessException) { error = ex.Message; }
 
@@ -57,7 +65,15 @@ public static class SafeDelete
         var deleted = new List<MatchRow>();
         for (int i = 0; ; i++)
         {
-            var after = await Now(r.Source, CancellationToken.None);
+            ILookup<string, FileEntry> after;
+            try { after = await Now(r.Source, CancellationToken.None); }
+            catch (Exception ex) when (ex is InvalidOperationException or NetworkException or IOException or DriveApiException)
+            {
+                // non si può rileggere: vale ciò che è stato controllato file per file, senza dire "nessuno"
+                deleted = ready.Where(x => sure.Contains(x.Source)).ToList();
+                error = (error ?? "non sono riuscito a ricontrollare l'elenco") + ": ripeti l'analisi per sapere quali restano";
+                break;
+            }
             deleted = ready.Where(x => !after.Contains(x.Source.Path)).ToList();
             if (deleted.Count == ready.Count || error != null || i == 2) break;
             await Task.Delay(TimeSpan.FromSeconds(r.Source.Source.IsRemote && r.Source.Source is not PhoneUsbSource ? 6 : 0), CancellationToken.None);
@@ -65,7 +81,7 @@ public static class SafeDelete
         var gone = deleted.ToHashSet();
         kept.AddRange(ready.Where(x => !gone.Contains(x)).Select(x => (x, error ?? "non è stato possibile cancellarlo")));
         r.Rows.RemoveAll(gone.Contains);
-        return new(chosen.Count, deleted, kept);
+        return new(chosen.Count, deleted, kept) { AlreadyGone = already.Count };
     }
 
     /// <summary>Stesso file di quando è stato analizzato. In caso di dubbio: no.</summary>

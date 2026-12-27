@@ -67,6 +67,8 @@ internal sealed class MtpPhone(string deviceId, string name) : IPhoneConnector
             dev.DeleteFile(Mtp(file.Path));
         }
 
+        public bool Exists(string path) => dev.FileExists(Mtp(path));
+
         public void Dispose()
         {
             try { dev.Disconnect(); } catch (Exception) { }
