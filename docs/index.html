@@ -17,7 +17,6 @@ a.btn{display:inline-block;background:#1a73e8;color:#fff;padding:10px 18px;borde
 <body>
 <h1><img src="icon.png" alt=""> JDriveCompare</h1>
 <p>Confronta Google Drive, OneDrive e le cartelle del PC: controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. <b>L'app legge soltanto</b>: non cancella, non sposta e non modifica nulla.</p>
-<p><a class="btn" href="update/latest.json">Ultima versione Android (manifest)</a></p>
 
 <h2>Le tre analisi</h2>
 <table>
@@ -41,13 +40,23 @@ a.btn{display:inline-block;background:#1a73e8;color:#fff;padding:10px 18px;borde
 
 <h2>Windows</h2>
 <ol>
-<li>Estrai lo zip in una cartella, per esempio <code>C:\Programmi\JDriveCompare</code>, e avvia <code>JDriveCompare.exe</code>.</li>
-<li>Serve rclone: copia <code>rclone.exe</code> accanto a <code>JDriveCompare.exe</code> oppure indicane il percorso nelle Impostazioni.</li>
+<li>Estrai lo zip in una cartella, per esempio <code>C:\JDriveCompare</code> (non in «Programmi», altrimenti l'app non può aggiornarsi), e avvia <code>JDriveCompare.exe</code>.</li>
+<li>rclone è già incluso.</li>
 <li>In Impostazioni premi «Aggiungi un drive» e crea i remote <code>gdrive</code> (tipo <code>drive</code>, ambito sola lettura) e <code>onedrive</code> (tipo <code>onedrive</code>).</li>
 </ol>
 <p>L'interfaccia usa WebView2, già presente in Windows 10 e 11 aggiornati.</p>
 
+<p>Gli aggiornamenti si installano da Impostazioni → Controlla aggiornamenti: viene scaricato solo ciò che è cambiato.</p>
+
+<h2>Posso cancellare i video dal telefono?</h2>
+<ol>
+<li>Collega il telefono al PC con il cavo, sbloccalo e scegli «Trasferimento file» nella notifica USB.</li>
+<li>In JDriveCompare per Windows premi «Posso cancellare i video dal telefono?», poi «Avvia analisi» e conferma la verifica.</li>
+<li>Cancella dalla galleria solo i video «Identico (hash verificato)». Gli altri vanno prima copiati su OneDrive.</li>
+</ol>
+
 <h2>Android</h2>
+<p class="note">La versione Android è ancora in prova e non è pubblicata.</p>
 <ol>
 <li>Installa l'APK e consenti «Installa app sconosciute» quando richiesto.</li>
 <li>Impostazioni → inserisci il client ID Microsoft (e quello Google se vuoi Google Drive) → Accedi.</li>

@@ -20,4 +20,6 @@ dotnet publish src/JDriveCompare -f net10.0-android -c Release -p:AndroidPackage
 #   -p:GoogleClientIdPrefix=1234567890-abcdef
 ```
 
+Aggiornamenti Windows: aumenta `Version`, `AssemblyVersion` e `FileVersion`, pubblica la cartella con `rclone.exe`, poi `scripts/pubblica-windows.py <cartella> "note"`.
+
 Aggiornamenti APK: `scripts/pubblica-aggiornamento.sh <apk> "note"`, poi commit di `docs/update`.
