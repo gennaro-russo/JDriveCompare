@@ -1,0 +1,55 @@
+@inject AppState State
+
+@if (State.LastDelete is { } d)
+{
+    <section class="card ok">
+        <p><span class="ms c-green">check_circle</span> <b>Cancellati @Format.Count(d.Deleted.Count) file, liberati @Format.Bytes(d.Bytes).</b></p>
+        @if (d.Kept.Count > 0)
+        {
+            <p>@Format.Count(d.Kept.Count) lasciati dov'erano:</p>
+            <ul>@foreach (var g in d.Kept.GroupBy(k => k.Why)) { <li>@Format.Count(g.Count()): @g.Key</li> }</ul>
+        }
+        <p class="muted small">Registro: @State.DeleteLogDir</p>
+    </section>
+}
+@if (Result.Source.Source is IFileDeleter { CanDelete: true } del && Rows.Count > 0)
+{
+    @if (!_open)
+    {
+        <button class="btn" @onclick="() => { _open = true; _word = string.Empty; }"><span class="ms">delete</span> Cancella @Format.Count(Rows.Count) file (@Format.Bytes(Rows.Sum(x => x.Source.Size)))…</button>
+        <p class="muted small">Per iniziare con pochi file, scrivi un nome nel filtro qui sotto: il pulsante vale solo per i file filtrati.</p>
+    }
+    else
+    {
+        <section class="card err-card">
+            <h2><span class="ms">warning</span> Cancellare @Format.Count(Rows.Count) file?</h2>
+            <p>Da: <b>@Result.Source.Display</b>@(Filter.Length > 0 ? $" (filtro «{Filter}»)" : "")<br />Restano le copie in: <b>@Result.Destination.Display</b></p>
+            <p><b>@del.TrashNote</b></p>
+            <p>Prima di toccare ogni file l'app ricontrolla che non sia cambiato e che la copia identica esista ancora.</p>
+            <div class="field"><label>Per confermare scrivi CANCELLA</label><input @bind="_word" @bind:event="oninput" /></div>
+            <div class="row gap wrap">
+                <button class="btn" @onclick="() => _open = false">Annulla</button>
+                <button class="btn primary" disabled="@(_word.Trim() != "CANCELLA")" @onclick="Go"><span class="ms">delete</span> Cancella</button>
+            </div>
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public SearchResult Result { get; set; } = null!;
+    [Parameter, EditorRequired] public List<MatchRow> Rows { get; set; } = [];
+    [Parameter] public string Filter { get; set; } = "";
+    private bool _open;
+    private string _word = "";
+
+    private async Task Go()
+    {
+        if (_word.Trim() != "CANCELLA") return;
+        (_open, _word) = (false, "");
+        await State.DeleteAsync(Rows);
+    }
+
+    // se cambia il filtro cambia anche cosa si cancella: la conferma ricomincia
+    private string? _seen;
+    protected override void OnParametersSet() { if (_seen != Filter) { _open = false; _seen = Filter; } }
+}

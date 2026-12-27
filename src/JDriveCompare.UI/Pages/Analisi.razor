@@ -98,7 +98,7 @@ else
         <label class="toggle">
             <input type="checkbox" @bind="_reuse" />
             <span><b>Riusa gli elenchi letti nell'ultima ora</b><br />
-                <small class="muted">Utile dopo un errore o una connessione caduta: non rilegge da capo drive con decine di migliaia di file. Disattivalo se nel frattempo hai spostato o cancellato file.</small></span>
+                <small class="muted">Utile dopo un errore o una connessione caduta: non rilegge da capo drive con decine di migliaia di file. Per OneDrive non serve: l'app chiede già solo le modifiche. Disattivalo se nel frattempo hai spostato o cancellato file.</small></span>
         </label>
         <p class="muted small">Cartelle saltate: @string.Join(", ", State.Settings.Current.ExcludedFolders) (<a href="impostazioni">modifica</a>).</p>
     </section>
@@ -153,10 +153,37 @@ else
             // le scelte già fatte restano, agganciate alle sorgenti appena rilette
             _a = Relink(_a) ?? (_sources.Count > 0 ? Pick(_sources[0]) : null);
             _b = Relink(_b) ?? (_sources.Count > 0 ? Pick(_sources.Count > 1 ? _sources[1] : _sources[0]) : null);
+            if (State.Repeat is { } job)
+            {
+                State.Repeat = null;
+                _loading = false;
+                await RepeatAsync(job);
+                return;
+            }
             if (Usb) ApplyPhonePreset();
         }
         catch (Exception ex) { _loadError = ex.Message; }
         _loading = false;
+    }
+
+    private async Task RepeatAsync(SavedJob j)
+    {
+        // il telefono può cambiare identificativo USB: vale anche lo stesso nome
+        SourceOption? Find(string? id, string? name) => _sources.FirstOrDefault(s => s.Id == id)
+            ?? _sources.FirstOrDefault(s => s.IsPhone && s.Source.DisplayName == name);
+        Kind = Enum.TryParse<JobKind>(j.Kind, out var k) ? k : JobKind.Cerca;
+        (_minSize, _types, _ext, _verify, _takeout, _reuse) = (j.MinSize, j.Types, j.Extensions, j.Verify, j.Takeout, false);
+        var a = Find(j.AId, j.AName);
+        var b = Find(j.BId, j.BName);
+        _a = a != null ? new PickedLocation(a, j.APath) : null;
+        _b = b != null ? new PickedLocation(b, j.BPath) : null;
+        if (a == null || (j.BId != null && b == null))
+        {
+            _usbMissing = (a == null ? j.AId : j.BId)!.StartsWith("usb:");
+            _formError = $"«{(a == null ? j.AName : j.BName)}» non è disponibile ora: collegalo, poi ripeti l'analisi dalla Home.";
+            return;
+        }
+        await Start();
     }
 
     private static PickedLocation Pick(SourceOption o) => new(o, o.DefaultPath);
@@ -202,7 +229,27 @@ else
             ExcludedFolders = State.Settings.Current.ExcludedFolders,
             ReuseListingMinutes = _reuse ? 60 : 0,
         };
-        _ = State.StartAsync(Kind, _a.ToLocation(), Kind == JobKind.Doppioni ? null : _b!.ToLocation(), o);
+        bool two = Kind != JobKind.Doppioni;
+        Location la, lb = null!;
+        var notes = new List<string>();
+        try
+        {
+            (la, var na) = await Platform.ResolveAsync(_a.ToLocation(), _sources, default);
+            if (na != null) notes.Add(na);
+            if (two)
+            {
+                (lb, var nb) = await Platform.ResolveAsync(_b!.ToLocation(), _sources, default);
+                if (nb != null) notes.Add(nb);
+            }
+        }
+        catch (Exception ex) { _formError = "Non riesco a controllare la cartella: " + ex.Message; return; }
+        State.Settings.Current.AddJob(new SavedJob
+        {
+            Kind = Kind.ToString(), AId = _a.Option!.Id, AName = _a.Option.Source.DisplayName, APath = _a.Path,
+            BId = two ? _b!.Option!.Id : null, BName = two ? _b!.Option!.Source.DisplayName : null, BPath = two ? _b!.Path : "",
+            MinSize = _minSize, Types = _types, Extensions = _ext, Verify = _verify, Takeout = _takeout, LastRun = DateTimeOffset.Now,
+        });
+        _ = State.StartAsync(Kind, la, two ? lb : null, o, notes);
         await Task.Yield();
     }
 }

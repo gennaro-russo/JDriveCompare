@@ -38,10 +38,16 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
         return res.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
+    /// <summary>File in cui tenere l'elenco tra un'analisi e l'altra (null = rilegge sempre tutto).</summary>
+    public string? StateFile { get; init; }
+    /// <summary>Ogni tanto si rilegge tutto, per non trascinare eventuali differenze.</summary>
+    public TimeSpan FullEvery { get; init; } = TimeSpan.FromDays(14);
+
+    private const string Select = "?$select=id,name,size,file,folder,root,deleted,parentReference,fileSystemInfo,lastModifiedDateTime";
+
     public override async Task<List<FileEntry>> ListFilesAsync(string root, ListContext ctx, IProgress<string>? progress, CancellationToken ct)
     {
-        // Il delta dell'intero drive è il modo più veloce di elencare tutto (paginato, senza ricorsione).
-        // id della radice: serve se il delta non riporta l'elemento root
+        // id della radice: serve se il delta non riporta l'elemento root, e per accorgersi di un cambio di account
         string? rootId = null;
         try
         {
@@ -50,33 +56,78 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
             rootId = rd.RootElement.GetProperty("id").GetString();
         }
         catch (DriveApiException) { }
-        _rootId = rootId;
-        try
+
+        var store = StateFile != null && rootId != null ? new DeltaStateStore(StateFile) : null;
+        if (store?.Load() is { } st)
         {
-            return await ListViaDeltaAsync(root, ctx, $"{Api}/me/drive/root/delta?$select=id,name,size,file,folder,root,deleted,parentReference,fileSystemInfo,lastModifiedDateTime", progress, ct);
+            if (st.RootId != rootId || DateTimeOffset.UtcNow - st.LastFull > FullEvery)
+                progress?.Report("OneDrive: rileggo l'elenco completo (controllo periodico o account cambiato)…");
+            else
+                try
+                {
+                    var (changes, link) = await ReadDeltaAsync(st.DeltaLink, progress, ct);
+                    if (link != null)
+                    {
+                        progress?.Report($"OneDrive: {changes.Count:N0} modifiche dal {st.LastSync.ToLocalTime():dd/MM HH:mm}, elenco aggiornato senza rileggere tutto.");
+                        st.Items = Merge(st.Items, changes);
+                        (st.DeltaLink, st.LastSync) = (link, DateTimeOffset.UtcNow);
+                        store.Save(st);
+                        return Entries(st.Items, root, rootId, ctx);
+                    }
+                }
+                // segnalibro scaduto o rifiutato: si riparte da capo
+                catch (DriveApiException ex) when (ex.Status is 400 or 404 or 410)
+                {
+                    progress?.Report("OneDrive: le modifiche non sono più disponibili, rileggo l'elenco completo…");
+                }
         }
+        store?.Delete();
+
+        List<GraphItem> items;
+        string? next;
+        try { (items, next) = await ReadDeltaAsync($"{Api}/me/drive/root/delta{Select}", progress, ct); }
         catch (DriveApiException ex) when (ex.Status == 400)
         {
             // se il servizio rifiuta la selezione dei campi, riprovo con la risposta completa
-            return await ListViaDeltaAsync(root, ctx, $"{Api}/me/drive/root/delta", progress, ct);
+            (items, next) = await ReadDeltaAsync($"{Api}/me/drive/root/delta", progress, ct);
         }
+        items = Merge([], items);
+        progress?.Report($"OneDrive: letti {items.Count:N0} elementi.");
+        if (next != null)
+            store?.Save(new DeltaState { RootId = rootId!, DeltaLink = next, LastFull = DateTimeOffset.UtcNow, LastSync = DateTimeOffset.UtcNow, Items = items });
+        return Entries(items, root, rootId, ctx);
     }
 
-    private async Task<List<FileEntry>> ListViaDeltaAsync(string root, ListContext ctx, string? url, IProgress<string>? progress, CancellationToken ct)
+    private static List<FileEntry> Entries(List<GraphItem> items, string root, string? rootId, ListContext ctx) =>
+        BuildEntries(items, root, rootId).Where(e => !ctx.IsExcluded(e.Path)).ToList();
+
+    /// <summary>Applica le modifiche in ordine: per ogni elemento vale l'ultima, gli eliminati escono.</summary>
+    internal static List<GraphItem> Merge(List<GraphItem> old, List<GraphItem> changes)
+    {
+        var byId = new Dictionary<string, GraphItem>(old.Count + changes.Count);
+        foreach (var it in old) byId[it.Id] = it;
+        foreach (var it in changes)
+            if (it.Deleted) byId.Remove(it.Id); else byId[it.Id] = it;
+        return byId.Values.ToList();
+    }
+
+    private async Task<(List<GraphItem>, string? DeltaLink)> ReadDeltaAsync(string? url, IProgress<string>? progress, CancellationToken ct)
     {
         var items = new List<GraphItem>();
+        string? delta = null;
         int pages = 0;
         while (url != null)
         {
-            using var resp = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct);
+            var u = url;
+            using var resp = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, u), ct);
             await using var s = await resp.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(s, cancellationToken: ct);
             items.AddRange(ParseDeltaPage(doc.RootElement));
             url = doc.RootElement.TryGetProperty("@odata.nextLink", out var nl) ? nl.GetString() : null;
+            if (doc.RootElement.TryGetProperty("@odata.deltaLink", out var dl)) delta = dl.GetString();
             if (++pages % 5 == 0) progress?.Report($"OneDrive: letti {items.Count:N0} elementi…");
         }
-        progress?.Report($"OneDrive: letti {items.Count:N0} elementi.");
-        return BuildEntries(items, root, _rootId).Where(e => !ctx.IsExcluded(e.Path)).ToList();
+        return (items, delta);
     }
 
     internal sealed record GraphItem(string Id, string Name, string? ParentId, bool IsFolder, bool IsRoot, bool Deleted,
@@ -112,8 +163,6 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
             yield return new GraphItem(id, name, parent, isFolder || isRoot, isRoot, deleted, size, mod, qx, sha1);
         }
     }
-
-    private string? _rootId;
 
     internal static List<FileEntry> BuildEntries(List<GraphItem> items, string root, string? rootId = null)
     {

@@ -52,15 +52,42 @@ public sealed class WindowsPlatform : IPlatform
     public async Task<IReadOnlyList<SourceOption>> GetSourcesAsync(CancellationToken ct)
     {
         var remotes = await _rc.ListRemotesAsync(ct);
-        var res = remotes.Select(r => new SourceOption(new RcloneSource(_rc, r.Name, r.Type),
+        var res = remotes.Select(r => new SourceOption(new RcloneSource(_rc, r.Name, r.Type) { Incremental = IncrementalFor(r) },
                 $"{r.Name}  ({r.Description})",
                 r.Type switch { "drive" => "add_to_drive", "onedrive" => "cloud", _ => "cloud_circle" },
                 r.Type == "drive" ? "Google Drive: hash MD5." : r.Type == "onedrive" ? "OneDrive: hash QuickXor." : null))
             .ToList();
-        res.Add(new SourceOption(new RcloneSource(_rc, null), "Cartella del PC", "computer",
+        res.Add(new SourceOption(new RcloneSource(_rc, null) { LocalTrash = MoveToRecycleBin }, "Cartella del PC", "computer",
             "Una cartella sul disco, ad esempio un'esportazione di Google Takeout estratta."));
         res.AddRange(await Task.Run(FindPhones, ct));
         return res;
+    }
+
+    private readonly System.Net.Http.HttpClient _graph = new() { Timeout = TimeSpan.FromMinutes(5) };
+
+    private OneDriveGraphSource? IncrementalFor(RcloneRemote r) => r.Type != "onedrive" ? null
+        : new OneDriveGraphSource(_graph, new RcloneTokenProvider(_rc, r.Name))
+        {
+            Net = _net,
+            StateFile = Path.Combine(DataDir, "elenchi", "onedrive-" + string.Concat(r.Name.Select(c => char.IsLetterOrDigit(c) ? c : '_')) + ".gz"),
+        };
+
+    private static void MoveToRecycleBin(string path) => Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
+        Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+
+    public async Task<(Location Location, string? Note)> ResolveAsync(Location l, IReadOnlyList<SourceOption> sources, CancellationToken ct)
+    {
+        if (l.Source.IsRemote) return (l, null);
+        var path = Path.GetFullPath(l.Root);
+        var root = new[] { "OneDrive", "OneDriveConsumer" }.Select(Environment.GetEnvironmentVariable)
+            .FirstOrDefault(r => !string.IsNullOrEmpty(r) && PathUtil.RelativeTo(path, r) != null);
+        if (root == null || sources.FirstOrDefault(s => s.IsOneDrive) is not { } od) return (l, null);
+        // è davvero lo stesso account? le cartelle principali devono corrispondere
+        var local = Directory.EnumerateDirectories(root).Select(d => Path.GetFileName(d)!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var cloud = (await od.Source.ListFoldersAsync("", ct)).Select(f => f.Name).ToList();
+        if (cloud.Count == 0 || cloud.Count(local.Contains) < cloud.Count * 0.6) return (l, null);
+        var rel = PathUtil.RelativeTo(path, root)!;
+        return (new Location(od.Source, rel), $"«{l.Root}» è sincronizzata con OneDrive: l'analisi usa direttamente la cartella nel cloud, che contiene gli stessi file.");
     }
 
     private static List<SourceOption> FindPhones()

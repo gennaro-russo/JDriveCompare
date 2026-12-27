@@ -8,7 +8,7 @@ namespace JDriveCompare.UI.Services;
 
 public enum JobKind { Cerca, Confronta, Doppioni }
 
-public enum JobPhase { Idle, Listing, AwaitingConfirm, Verifying, Done, Failed, Cancelled }
+public enum JobPhase { Idle, Listing, AwaitingConfirm, Verifying, Deleting, Done, Failed, Cancelled }
 
 /// <summary>Stato condiviso dell'app: analisi in corso e ultimo risultato.</summary>
 public sealed class AppState
@@ -65,7 +65,10 @@ public sealed class AppState
         });
     }
 
-    public bool IsBusy => Phase is JobPhase.Listing or JobPhase.Verifying;
+    /// <summary>Analisi salvata da ripetere: la pagina Analisi la prende e la avvia.</summary>
+    public SavedJob? Repeat { get; set; }
+
+    public bool IsBusy => Phase is JobPhase.Listing or JobPhase.Verifying or JobPhase.Deleting;
     public event Action? Changed;
 
     private void Notify() => Changed?.Invoke();
@@ -83,7 +86,7 @@ public sealed class AppState
         Notify();
     }
 
-    public async Task StartAsync(JobKind kind, Location a, Location? b, AnalysisOptions o)
+    public async Task StartAsync(JobKind kind, Location a, Location? b, AnalysisOptions o, IReadOnlyList<string>? notes = null)
     {
         if (IsBusy) return;
         _cts = new CancellationTokenSource();
@@ -108,6 +111,7 @@ public sealed class AppState
                 JobKind.Confronta => await Task.Run(() => _engine.CompareAsync(a, b!, o, progress, _cts.Token)),
                 _ => await Task.Run(() => _engine.DuplicatesAsync(a, o, progress, _cts.Token)),
             };
+            foreach (var w in notes ?? []) Result.Notes.Add(w);
             foreach (var w in _engine.Warnings) Result.Notes.Add(w);
             if (Result.PendingVerify != null)
             {
@@ -164,6 +168,40 @@ public sealed class AppState
         }
         catch (Exception ex) { Phase = JobPhase.Failed; Error = ex.Message; AddLog("Errore: " + ex.Message); }
         Notify();
+    }
+
+    public DeleteOutcome? LastDelete { get; private set; }
+
+    /// <summary>Cancella dalla sorgente i file scelti, dopo la conferma e un nuovo controllo.</summary>
+    public async Task DeleteAsync(IReadOnlyCollection<MatchRow> rows)
+    {
+        if (IsBusy || Result is not SearchResult r) return;
+        _cts = new CancellationTokenSource();
+        Phase = JobPhase.Deleting;
+        (Error, HashProgress, LastDelete) = (null, null, null);
+        Notify();
+        try
+        {
+            var hp = new Progress<HashProgress>(p => { HashProgress = p; Notify(); });
+            LastDelete = await Task.Run(() => SafeDelete.RunAsync(r, rows, Net, new Progress<string>(AddLog), hp, WriteDeleteLog, _cts.Token));
+            AddLog($"Cancellati {LastDelete.Deleted.Count} file.");
+        }
+        catch (OperationCanceledException) { Error = "Annullato prima di cancellare: nessun file toccato."; }
+        catch (Exception ex) { Error = "Nessun file cancellato: " + ex.Message; AddLog(Error); }
+        Phase = JobPhase.Done;
+        Notify();
+    }
+
+    public string DeleteLogDir => Path.Combine(Path.GetDirectoryName(_cacheDir)!, "cancellazioni");
+
+    // registro scritto prima di cancellare: senza registro non si cancella
+    private void WriteDeleteLog(IReadOnlyList<MatchRow> rows)
+    {
+        var r = (SearchResult)Result!;
+        Directory.CreateDirectory(DeleteLogDir);
+        File.WriteAllLines(Path.Combine(DeleteLogDir, $"{DateTime.Now:yyyyMMdd_HHmmss}.csv"),
+            rows.Select(x => $"\"{r.Source.Display}/{x.Source.Path}\";{x.Source.Size};\"{r.Destination.Display}/{x.Match!.Path}\"").Prepend("cancellato;byte;copia"),
+            new System.Text.UTF8Encoding(true));
     }
 
     public void SkipVerify()

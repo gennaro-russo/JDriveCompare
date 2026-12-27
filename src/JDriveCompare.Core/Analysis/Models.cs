@@ -40,8 +40,8 @@ public static class StatusInfo
     public static string Title(MatchStatus s) => s switch
     {
         MatchStatus.IdenticalHash => "Identico (hash verificato)",
-        MatchStatus.NameSizeDate => "Quasi certo: nome, dimensione e data",
-        MatchStatus.NameSize => "Probabile: nome e dimensione",
+        MatchStatus.NameSizeDate => "Non verificato: nome, dimensione e data uguali",
+        MatchStatus.NameSize => "Non verificato: nome e dimensione uguali",
         MatchStatus.RenamedSizeDate => "Possibile file rinominato",
         MatchStatus.SizeOnly => "Solo stessa dimensione",
         MatchStatus.NameOnly => "Stesso nome, dimensione diversa",
@@ -53,7 +53,7 @@ public static class StatusInfo
     public static string Help(MatchStatus s) => s switch
     {
         MatchStatus.IdenticalHash => "Il contenuto è identico byte per byte: puoi cancellarlo dalla sorgente.",
-        MatchStatus.NameSizeDate => "Molto probabilmente è lo stesso file. Attiva la verifica hash per esserne certo.",
+        MatchStatus.NameSizeDate => "Molto probabilmente è lo stesso file, ma il contenuto non è stato confrontato: la verifica era spenta o saltata, il file non si è potuto leggere, oppure il drive non fornisce l'impronta. Ripeti l'analisi con «Verifica il contenuto».",
         MatchStatus.NameSize => "Stesso nome e dimensione ma data diversa. Verifica con l'hash.",
         MatchStatus.RenamedSizeDate => "Nome diverso ma stessa dimensione e data: forse rinominato.",
         MatchStatus.SizeOnly => "Coincide solo la dimensione: indizio debole.",
@@ -118,6 +118,8 @@ public sealed class SearchResult : AnalysisResult
     internal Dictionary<long, List<FileEntry>> DestinationIndex { get; set; } = [];
     internal Func<FileEntry, FileEntry, bool> IsSelf { get; set; } = (a, b) => ReferenceEquals(a, b);
     public bool SameSource { get; set; }
+    /// <summary>La copia sta dentro la cartella sorgente: cancellando entrambe non resterebbe nulla.</summary>
+    internal Func<FileEntry, bool> InSource { get; set; } = _ => false;
     /// <summary>File della sorgente il cui percorso non è unico: mai nelle liste da cancellare.</summary>
     public HashSet<FileEntry> AmbiguousSources { get; } = new(ReferenceEqualityComparer.Instance);
     public override string Kind => "cerca";
@@ -125,7 +127,7 @@ public sealed class SearchResult : AnalysisResult
 
     public IEnumerable<MatchRow> Deletable(bool acceptUnverified) => Rows.Where(r =>
         (r.Status == MatchStatus.IdenticalHash || (acceptUnverified && r.Status == MatchStatus.NameSizeDate))
-        && r.Source.Size > 0 && !AmbiguousSources.Contains(r.Source));
+        && r.Source.Size > 0 && r.Match != null && !InSource(r.Match) && !AmbiguousSources.Contains(r.Source));
 
     public IEnumerable<MatchRow> ToCopy => Rows.Where(r => r.Status is MatchStatus.Missing or MatchStatus.ContentDifferent);
 }

@@ -12,6 +12,10 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
 {
     /// <summary>Avvisi dell'ultima lettura (cartelle non leggibili ecc.), da mostrare nei risultati.</summary>
     public List<string> Warnings { get; } = [];
+    private readonly HashCache? _hashes = cacheDir != null ? new HashCache(cacheDir) : null;
+
+    private static bool IsIncremental(IFileSource s) =>
+        s is OneDriveGraphSource { StateFile: not null } or RcloneSource { Incremental: not null };
 
     // ---------------------------------------------------------------- elenco
 
@@ -21,7 +25,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         var cache = cacheDir != null ? new ListingCache(cacheDir) : null;
         var key = ListingCache.Key(loc.Source.Id, loc.Root, o.ExcludedFolders);
         List<FileEntry>? all = null;
-        if (cache != null && o.ReuseListingMinutes > 0 && cache.TryLoad(key, TimeSpan.FromMinutes(o.ReuseListingMinutes)) is { } cached)
+        if (cache != null && !IsIncremental(loc.Source) && o.ReuseListingMinutes > 0 && cache.TryLoad(key, TimeSpan.FromMinutes(o.ReuseListingMinutes)) is { } cached)
         {
             all = cached.Files;
             progress?.Report($"{loc.Display}: uso l'elenco letto alle {cached.When.ToLocalTime():HH:mm} ({all.Count:N0} file).");
@@ -109,8 +113,19 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         var B = await LoadAsync(dst, o, false, progress, ct);
         progress?.Report("Confronto in corso…");
         var r = Match(src, dst, A, B, o);
+        int known = ApplyKnownHashes(r);
+        if (known > 0) progress?.Report($"{known:N0} file già verificati in passato e non cambiati: non serve rileggerli.");
         if (o.Verify) r.PendingVerify = PlanSearchVerify(r, A, B, o);
         return r;
+    }
+
+    /// <summary>Se la sorgente locale sta in una cartella «OneDrive», il suo percorso nel cloud.</summary>
+    internal static string? SyncedPrefix(Location src, Location dst)
+    {
+        if (src.Source.IsRemote || !(dst.Source.Id == "onedrive" || dst.Source is RcloneSource { RemoteType: "onedrive" })) return null;
+        var parts = PathUtil.Normalize(src.Root).Split('/');
+        var i = Array.FindIndex(parts, s => s.StartsWith("OneDrive", StringComparison.OrdinalIgnoreCase));
+        return i < 0 ? null : string.Join('/', parts.Skip(i + 1));
     }
 
     internal static SearchResult Match(Location src, Location dst, List<FileEntry> A, List<FileEntry> B, AnalysisOptions o)
@@ -128,7 +143,19 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         r.IsSelf = (a, b) => ReferenceEquals(a, b)
             || (a.Id != null && a.Id == b.Id && r.SameSource)
             || (r.SameSource && PathUtil.FullKey(src.Root, a.Path) == PathUtil.FullKey(dst.Root, b.Path));
-        if (r.SameSource) r.Notes.Add("Sorgente e destinazione sono lo stesso drive: ogni file viene confrontato solo con gli altri file, mai con se stesso.");
+        if (r.SameSource)
+        {
+            r.InSource = b => PathUtil.RelativeTo(PathUtil.Combine(dst.Root, b.Path), src.Root) != null;
+            r.Notes.Add("Sorgente e destinazione sono lo stesso drive: ogni file viene confrontato solo con gli altri file, mai con se stesso. Sono cancellabili solo i file con una copia fuori dalla cartella sorgente; per le copie al suo interno usa Doppioni.");
+        }
+        else if (SyncedPrefix(src, dst) is { } pre)
+        {
+            // cartella del PC sincronizzata con OneDrive: il file sul PC e quello nel cloud sono lo stesso file
+            var self = r.IsSelf;
+            r.IsSelf = (a, b) => self(a, b) || PathUtil.FullKey(pre, a.Path) == PathUtil.FullKey(dst.Root, b.Path);
+            r.InSource = b => PathUtil.RelativeTo(PathUtil.Combine(dst.Root, b.Path), pre) != null;
+            r.Notes.Add("La cartella del PC è sincronizzata con OneDrive: cancellare un file lì lo cancella anche dal cloud. Conta solo una copia in un'altra cartella.");
+        }
 
         // Percorsi duplicati nella sorgente (possibili su Google Drive): non sono esportabili in modo univoco.
         foreach (var g in A.GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
@@ -158,7 +185,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
                 if (!a.Hashes.TryGetValue(h, out var ha)) continue;
                 hashUsedForA ??= h;
                 hashMatch = sameSize.Where(b => b.Hashes.TryGetValue(h, out var hb) && hb == ha)
-                    .OrderBy(b => b.LowerName != a.LowerName).FirstOrDefault();
+                    .OrderBy(r.InSource).ThenBy(b => b.LowerName != a.LowerName).FirstOrDefault();
                 if (hashMatch != null) break;
             }
             if (hashMatch != null)
@@ -239,6 +266,24 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         r.HashUsed = plan.HashType;
     }
 
+    /// <summary>Usa le impronte calcolate nelle analisi precedenti.</summary>
+    private int ApplyKnownHashes(SearchResult r)
+    {
+        if (_hashes == null) return 0;
+        int known = 0;
+        foreach (var type in HashTypes.Computable)
+        {
+            int found = 0;
+            foreach (var row in r.Rows.Where(x => x.Match != null && !x.Source.Hashes.ContainsKey(type)))
+                if (_hashes.TryFill(r.Source, row.Source, type)) found++;
+            if (found == 0) continue;
+            known += found;
+            ApplySearchVerify(r, type);
+            r.HashUsed ??= type;
+        }
+        return known;
+    }
+
     internal static void ApplySearchVerify(SearchResult r, string htype)
     {
         foreach (var row in r.Rows)
@@ -248,7 +293,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
             if (row.Source.Size == 0 || !row.Source.Hashes.TryGetValue(htype, out var ha)) continue;
             var all = (r.DestinationIndex.GetValueOrDefault(row.Source.Size) ?? []).Where(b => !r.IsSelf(row.Source, b)).ToList();
             var match = all.Where(b => b.Hashes.TryGetValue(htype, out var hb) && hb == ha)
-                .OrderBy(b => b.LowerName != row.Source.LowerName).FirstOrDefault();
+                .OrderBy(r.InSource).ThenBy(b => b.LowerName != row.Source.LowerName).FirstOrDefault();
             if (match != null) { row.Status = MatchStatus.IdenticalHash; row.Match = match; continue; }
             // "diverso" o "mancante" solo se tutti i candidati sono stati verificati
             if (all.Count > 0 && all.All(b => b.Hashes.ContainsKey(htype)))
@@ -259,13 +304,43 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         }
     }
 
-    private static async Task ComputeAsync(Location loc, List<FileEntry> files, string htype,
+    /// <summary>Calcola le impronte mancanti, a gruppi: se ci si ferma a metà, quelle già calcolate restano salvate.</summary>
+    private async Task ComputeAsync(Location loc, List<FileEntry> files, string htype,
         IProgress<HashProgress>? progress, CancellationToken ct)
     {
-        if (files.Count == 0) return;
-        var hashes = await loc.Source.ComputeHashesAsync(loc.Root, files, htype, progress, ct);
-        foreach (var (f, h) in hashes) f.Hashes[htype] = h;
+        var todo = files.Where(f => _hashes?.TryFill(loc, f, htype) != true).OrderByDescending(f => f.Size).ToList();
+        long total = todo.Sum(f => f.Size), done = 0;
+        int n = 0;
+        while (n < todo.Count)
+        {
+            ct.ThrowIfCancellationRequested();
+            var group = new List<FileEntry>();
+            long bytes = 0;
+            foreach (var f in todo.Skip(n).Take(40))
+            {
+                if (group.Count > 0 && bytes + f.Size > 1L << 30) break;
+                group.Add(f);
+                bytes += f.Size;
+            }
+            int n0 = n;
+            long done0 = done;
+            var p = progress == null ? null : new Relay(x => progress.Report(new HashProgress(n0 + x.FilesDone, todo.Count, done0 + x.BytesDone, total, x.Current)));
+            Dictionary<FileEntry, string> hashes;
+            try { hashes = await loc.Source.ComputeHashesAsync(loc.Root, group, htype, p, ct); }
+            // telefono scollegato dopo i primi gruppi: tengo quanto già verificato, il resto risulta "non letto"
+            catch (InvalidOperationException) when (n > 0) { break; }
+            foreach (var (f, h) in hashes)
+            {
+                _hashes?.Put(loc, f, htype, h);
+                f.Hashes[htype] = h;
+            }
+            if (hashes.Count > 0) _hashes?.Save();
+            n += group.Count;
+            done += bytes;
+        }
     }
+
+    private sealed class Relay(Action<HashProgress> f) : IProgress<HashProgress> { public void Report(HashProgress v) => f(v); }
 
     // ---------------------------------------------------------------- CONFRONTA
 

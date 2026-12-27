@@ -1,7 +1,7 @@
 {
- "version": "1.2.0",
- "build": 5,
- "notes": "Aggiornamento automatico e verifica dei video del telefono via USB.",
+ "version": "1.3.0",
+ "build": 6,
+ "notes": "IMPORTANTE: una cartella del PC sincronizzata con OneDrive non viene più scambiata per una seconda copia. Nuovo: cancellazione dei file verificati (anche dal telefono via USB), analisi ripetibili che leggono solo le modifiche.",
  "files": [
   {
    "path": "Accessibility.dll",
@@ -20,28 +20,28 @@
   },
   {
    "path": "JDriveCompare.Core.dll",
-   "sha256": "bc6f14d50b50fc77d21a9fc83bf6c27e34d1d4ee110bc68c27623408c07b6e7c",
-   "size": 202752
+   "sha256": "a7865a4a8aecb3309398427426f129cc7732804c151a3573104fcc1396348c5d",
+   "size": 235008
   },
   {
    "path": "JDriveCompare.UI.dll",
-   "sha256": "a4a1923fdc8d8c8222cc1bada95841ff7942e31c65e15c2e51b0895ec9e2c79c",
-   "size": 115200
+   "sha256": "1705e7b8df7a81f9c7cd1ce128c9b7bc4e03bdf2550261337e3bd2e03d69da1c",
+   "size": 131072
   },
   {
    "path": "JDriveCompare.deps.json",
-   "sha256": "07b514125767985ed304b031a1fcc2ff0d85c71ad882b579bea88c3a83a3c9b7",
+   "sha256": "a7efc3dfcdf90b68952fa1f104bb324fb1153c78a715515169a37f3254d72c09",
    "size": 61194
   },
   {
    "path": "JDriveCompare.dll",
-   "sha256": "a27785b667f74689d0c4f3bf49ac67d8f5c0626d7b4c3e670810b4ef304ebd7a",
-   "size": 47104
+   "sha256": "15ea99cde28d896e19ddd7a7027c6fe7231ba8747a69cc8220b41f9d32bba464",
+   "size": 50688
   },
   {
    "path": "JDriveCompare.exe",
-   "sha256": "96fd0e3a519995d8569d88f4029f0791812b6b39158974b8d0df28cc0e88080b",
-   "size": 184832
+   "sha256": "f2aafdaa8785da88fb8bf8bc8109f4ccd70f3ea2fdc9577cb155a1adf1a0c2b4",
+   "size": 184320
   },
   {
    "path": "JDriveCompare.runtimeconfig.json",
@@ -50,7 +50,7 @@
   },
   {
    "path": "JDriveCompare.staticwebassets.endpoints.json",
-   "sha256": "02d2b6a5dd84d9d48a6a849ce5909ce4289c5df4f8465700db4617a4463fc5b3",
+   "sha256": "f2371d92b80e4218b3c3325f94d12c9d4f9ddd7f5c380e425ae25581df5b30e4",
    "size": 9489
   },
   {

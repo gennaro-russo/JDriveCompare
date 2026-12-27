@@ -55,6 +55,6 @@ public sealed class ListingCache(string dir)
     public void Clear()
     {
         if (Directory.Exists(dir))
-            foreach (var f in Directory.GetFiles(dir, "*.json")) File.Delete(f);
+            foreach (var f in Directory.GetFiles(dir)) File.Delete(f);
     }
 }

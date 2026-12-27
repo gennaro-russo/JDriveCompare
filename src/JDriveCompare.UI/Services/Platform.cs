@@ -30,6 +30,10 @@ public interface IPlatform
     /// <summary>Sorgenti disponibili ora (remote rclone o account collegati).</summary>
     Task<IReadOnlyList<SourceOption>> GetSourcesAsync(CancellationToken ct);
 
+    /// <summary>Traduce una cartella del PC sincronizzata nel suo posto nel cloud. Ritorna anche un avviso da mostrare.</summary>
+    Task<(Location Location, string? Note)> ResolveAsync(Location l, IReadOnlyList<SourceOption> sources, CancellationToken ct) =>
+        Task.FromResult((l, (string?)null));
+
     /// <summary>Salva (Windows) o condivide (Android) un file. Ritorna una descrizione di dove è finito.</summary>
     Task<string> SaveFileAsync(string fileName, byte[] content, string mime);
 

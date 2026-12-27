@@ -27,8 +27,9 @@ public static class CsvExport
         var sb = new StringBuilder();
         sb.AppendLine(Line("stato", "cancellabile", "percorso_sorgente", "dimensione_byte", "dimensione", "data_sorgente",
             "percorso_destinazione", "data_destinazione", "hash_" + (r.HashUsed ?? "")));
+        var ok = r.Deletable(false).ToHashSet();
         foreach (var row in r.Rows.OrderBy(x => x.Status).ThenByDescending(x => x.Source.Size))
-            sb.AppendLine(Line(StatusInfo.Title(row.Status), StatusInfo.Deletable(row.Status), row.Source.Path, row.Source.Size,
+            sb.AppendLine(Line(StatusInfo.Title(row.Status), row.Status == MatchStatus.IdenticalHash && !ok.Contains(row) ? Deletable.No : StatusInfo.Deletable(row.Status), row.Source.Path, row.Source.Size,
                 Format.Bytes(row.Source.Size), Format.Date(row.Source.Date), row.Match?.Path, Format.Date(row.Match?.Date),
                 r.HashUsed != null ? row.Source.Hashes.GetValueOrDefault(r.HashUsed) : ""));
         return sb.ToString();

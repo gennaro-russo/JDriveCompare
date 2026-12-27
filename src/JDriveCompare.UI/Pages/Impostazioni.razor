@@ -118,7 +118,7 @@ else
     </div>
     <div class="row gap wrap">
         <button class="btn" @onclick="ResetExcluded">Ripristina predefinite</button>
-        <button class="btn" @onclick="ClearCache"><span class="ms">delete</span> Svuota elenchi salvati</button>
+        <button class="btn" @onclick="ClearCache"><span class="ms">delete</span> Svuota elenchi e verifiche salvati</button>
     </div>
     @if (_cacheMsg != null) { <p class="muted">@_cacheMsg</p> }
 </section>
@@ -177,7 +177,7 @@ else
 
     private void ClearCache()
     {
-        try { State.ClearListingCache(); _cacheMsg = "Elenchi salvati eliminati."; }
+        try { State.ClearListingCache(); _cacheMsg = "Eliminati: la prossima analisi rilegge tutto da capo."; }
         catch (Exception ex) { _cacheMsg = ex.Message; }
     }
     private double? _dl;

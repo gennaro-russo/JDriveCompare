@@ -38,7 +38,7 @@ public sealed class AndroidPlatform : IPlatform
         };
         _accounts =
         [
-            new CloudAccount("onedrive", "OneDrive", "cloud", _ms, new OneDriveGraphSource(_http, _ms) { Net = net }),
+            new CloudAccount("onedrive", "OneDrive", "cloud", _ms, new OneDriveGraphSource(_http, _ms) { Net = net, StateFile = Path.Combine(DataDir, "elenchi", "onedrive.gz") }),
             new CloudAccount("gdrive", "Google Drive", "add_to_drive", google, new GoogleDriveSource(_http, google) { Net = net }),
         ];
         _updates = new UpdateClient(_http, UpdateClient.DefaultUrls);

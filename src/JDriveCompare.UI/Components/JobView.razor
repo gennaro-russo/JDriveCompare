@@ -56,6 +56,10 @@
         </section>
         break;
 
+    case JobPhase.Deleting:
+        <section class="card"><p class="row"><span class="spinner"></span> <b>Cancellazione in corso…</b> <a href="risultati">Vedi</a></p></section>
+        break;
+
     case JobPhase.Done:
         <section class="card ok">
             <p class="row"><span class="ms c-green">check_circle</span> <b>Analisi completata.</b></p>

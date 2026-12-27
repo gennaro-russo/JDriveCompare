@@ -16,7 +16,7 @@ a.btn{display:inline-block;background:#1a73e8;color:#fff;padding:10px 18px;borde
 </head>
 <body>
 <h1><img src="icon.png" alt=""> JDriveCompare</h1>
-<p>Confronta Google Drive, OneDrive e le cartelle del PC: controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. <b>L'app legge soltanto</b>: non cancella, non sposta e non modifica nulla.</p>
+<p>Confronta Google Drive, OneDrive e le cartelle del PC: controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. Su Windows, se lo chiedi, può cancellare i file di cui ha appena verificato una copia identica altrove.</p>
 
 <h2>Le tre analisi</h2>
 <table>
@@ -30,7 +30,7 @@ a.btn{display:inline-block;background:#1a73e8;color:#fff;padding:10px 18px;borde
 <table>
 <tr><th>Esito</th><th>Significato</th><th>Cancellabile?</th></tr>
 <tr><td>Identico (hash verificato)</td><td>Contenuto identico byte per byte</td><td>Sì</td></tr>
-<tr><td>Quasi certo / Probabile</td><td>Stesso nome e dimensione (e data)</td><td>Dopo la verifica</td></tr>
+<tr><td>Non verificato</td><td>Stesso nome e dimensione (e data)</td><td>Dopo la verifica</td></tr>
 <tr><td>Possibile file rinominato</td><td>Nome diverso, stessa dimensione e data</td><td>Dopo la verifica</td></tr>
 <tr><td>Stesso nome, dimensione diversa</td><td>Foto compressa o modificata</td><td>No</td></tr>
 <tr><td>Contenuto diverso</td><td>Stesso nome e dimensione ma hash diverso</td><td>No</td></tr>
@@ -52,7 +52,7 @@ a.btn{display:inline-block;background:#1a73e8;color:#fff;padding:10px 18px;borde
 <ol>
 <li>Collega il telefono al PC con il cavo, sbloccalo e scegli «Trasferimento file» nella notifica USB.</li>
 <li>In JDriveCompare per Windows premi «Posso cancellare i video dal telefono?», poi «Avvia analisi» e conferma la verifica.</li>
-<li>Cancella dalla galleria solo i video «Identico (hash verificato)». Gli altri vanno prima copiati su OneDrive.</li>
+<li>In Risultati premi «Cancella…» per eliminare dal telefono solo i file verificati. Dal telefono è definitivo. Gli altri vanno prima copiati su OneDrive.</li>
 </ol>
 
 <h2>Android</h2>

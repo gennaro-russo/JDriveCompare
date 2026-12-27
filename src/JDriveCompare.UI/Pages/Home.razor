@@ -4,7 +4,7 @@
 @inject NavigationManager Nav
 
 <h1>Confronta i tuoi drive</h1>
-<p class="muted">Controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. L'app legge soltanto: non cancella e non modifica nulla.</p>
+<p class="muted">Controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. L'app cancella solo se lo chiedi tu, e solo file di cui ha verificato una copia identica.</p>
 
 @if (Platform.UsesRclone)
 {
@@ -31,6 +31,24 @@
         <span>Copie dello stesso file dentro un drive e spazio che puoi recuperare.</span>
     </button>
 </div>
+
+@if (State.Settings.Current.Jobs.Count > 0)
+{
+    <section class="card">
+        <h2><span class="ms">update</span> Ripeti un'analisi</h2>
+        <p class="muted">Legge solo ciò che è cambiato su OneDrive e verifica solo i file nuovi.</p>
+        @foreach (var j in State.Settings.Current.Jobs)
+        {
+            <div class="account">
+                <div class="grow">
+                    <b class="ellipsis">@j.AName@(j.BName != null ? $" → {j.BName}" : "")</b>
+                    <small class="muted ellipsis">@Describe(j)</small>
+                </div>
+                <button class="btn primary" disabled="@State.IsBusy" @onclick="() => Repeat(j)"><span class="ms">refresh</span> Aggiorna</button>
+            </div>
+        }
+    </section>
+}
 
 <section class="card">
     <h2><span class="ms">cloud</span> Sorgenti disponibili</h2>
@@ -76,6 +94,21 @@
 </section>
 
 @code {
+    private void Repeat(SavedJob j)
+    {
+        State.Repeat = j;
+        Open("analisi/" + j.Kind.ToLowerInvariant());
+    }
+
+    private static string Describe(SavedJob j) => string.Join(" · ", new[]
+    {
+        j.Kind,
+        j.APath.Length > 0 ? j.APath : null,
+        j.Types switch { "video" => "solo video", "media" => "foto e video", "custom" => j.Extensions, _ => null },
+        j.MinSize.Length > 0 ? "oltre " + j.MinSize + "B" : null,
+        "ultima volta " + Format.Date(j.LastRun),
+    }.Where(x => x != null));
+
     // chiude la schermata dell'analisi precedente (se non è in corso) e apre quella nuova
     private void Open(string page)
     {

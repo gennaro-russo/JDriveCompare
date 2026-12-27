@@ -23,8 +23,50 @@ public sealed record RcloneRemote(string Name, string Type)
 /// Sorgente basata su rclone (Windows). remote = nome del remote configurato (es. "gdrive"),
 /// oppure null per una cartella locale del PC.
 /// </summary>
-public sealed class RcloneSource : IFileSource
+public sealed class RcloneSource : IFileSource, IFileDeleter
 {
+    /// <summary>Sposta un file locale nel Cestino di Windows (fornito dall'app Windows).</summary>
+    public Action<string>? LocalTrash { get; init; }
+
+    // solo dove esiste un cestino
+    public bool CanDelete => _remote == null ? LocalTrash != null : RemoteType is "onedrive" or "drive";
+    public bool IsPermanent => false;
+    public string TrashNote => _remote == null ? "I file vanno nel Cestino di Windows."
+        : RemoteType == "drive" ? "I file vanno nel Cestino di Google Drive, da cui spariscono dopo 30 giorni. Lo spazio si libera svuotandolo."
+        : "I file vanno nel Cestino di OneDrive, da cui si recuperano di norma entro 30 giorni.";
+
+    public async Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, CancellationToken ct)
+    {
+        if (!CanDelete) throw new InvalidOperationException("Da questa sorgente l'app non può cancellare.");
+        long total = files.Sum(f => f.Size), done = 0;
+        int n = 0;
+        foreach (var chunk in files.Chunk(_remote == null ? 1 : 50))
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(new HashProgress(n, files.Count, done, total, chunk[0].Path));
+            if (_remote == null)
+                await Task.Run(() => LocalTrash!(System.IO.Path.GetFullPath(System.IO.Path.Combine(Target(root), chunk[0].Path))), ct);
+            else
+            {
+                var list = System.IO.Path.GetTempFileName();
+                try
+                {
+                    await File.WriteAllLinesAsync(list, chunk.Select(f => f.Path), new UTF8Encoding(false), ct);
+                    var trash = RemoteType == "drive" ? "--drive-use-trash=true" : "--onedrive-hard-delete=false";
+                    await _rc.RunAsync(["delete", trash, "--files-from-raw", list, .. RcloneRunner.NetFlags, Target(root)], ct);
+                }
+                catch (InvalidOperationException ex) when (ex.Message.Contains("ermission") || ex.Message.Contains("scope", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("il collegamento rclone è in sola lettura: per cancellare va ricreato con accesso completo");
+                }
+                finally { File.Delete(list); }
+            }
+            n += chunk.Length;
+            done += chunk.Sum(f => f.Size);
+        }
+    }
+
+
     private readonly RcloneRunner _rc;
     private readonly string? _remote;
 
@@ -36,6 +78,9 @@ public sealed class RcloneSource : IFileSource
     }
 
     public string? RemoteType { get; }
+    /// <summary>OneDrive: lettura delle sole modifiche. Se non riesce si usa l'elenco completo di rclone.</summary>
+    public OneDriveGraphSource? Incremental { get; init; }
+    private bool _incrementalFailed;
     public string Id => _remote == null ? "local" : "rclone:" + _remote;
     public string DisplayName => _remote ?? "Cartella locale";
     public bool IsRemote => _remote != null;
@@ -71,11 +116,19 @@ public sealed class RcloneSource : IFileSource
 
     public async Task<List<FileEntry>> ListFilesAsync(string root, ListContext ctx, IProgress<string>? progress, CancellationToken ct)
     {
+        if (Incremental != null && !_incrementalFailed)
+            try { return await Incremental.ListFilesAsync(root, ctx, progress, ct); }
+            catch (Exception ex) when (ex is DriveApiException or InvalidOperationException or JsonException or KeyNotFoundException && !ConnectionManager.IsNetworkError(ex))
+            {
+                _incrementalFailed = true;
+                progress?.Report("Aggiornamento veloce di OneDrive non riuscito: leggo l'elenco completo con rclone.");
+            }
         progress?.Report($"rclone: leggo l'elenco di {DisplayPath(root)} (su drive grandi può richiedere minuti)…");
         var args = new List<string> { "lsjson", "-R", "--files-only", "--no-mimetype" };
         if (_remote != null) args.AddRange(["--hash", "--fast-list"]);
         args.AddRange(RcloneRunner.NetFlags);
-        foreach (var f in ctx.ExcludedFolders) { args.Add("--exclude"); args.Add(f + "/**"); }
+        // su Google Drive i filtri di cartella disattivano la lettura veloce: le cartelle escluse si tolgono dopo
+        if (RemoteType != "drive") foreach (var f in ctx.ExcludedFolders) { args.Add("--exclude"); args.Add(f + "/**"); }
         args.Add(Target(root));
         var (stdout, stderr, exit) = await _rc.RunRawAsync(args, ct);
         if (exit == 0) return ParseLsjson(stdout);

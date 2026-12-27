@@ -2,6 +2,27 @@ using System.Text.Json;
 
 namespace JDriveCompare.Core;
 
+/// <summary>Un'analisi già fatta, da ripetere con un tasto.</summary>
+public sealed class SavedJob
+{
+    public string Kind { get; set; } = "";
+    public string AId { get; set; } = "";
+    public string AName { get; set; } = "";
+    public string APath { get; set; } = "";
+    public string? BId { get; set; }
+    public string? BName { get; set; }
+    public string BPath { get; set; } = "";
+    public string MinSize { get; set; } = "";
+    public string Types { get; set; } = "tutti";
+    public string Extensions { get; set; } = "";
+    public bool Verify { get; set; }
+    public bool Takeout { get; set; }
+    public DateTimeOffset LastRun { get; set; }
+
+    public bool SameAs(SavedJob o) => (Kind, AId, APath, BId, BPath, MinSize, Types, Extensions) ==
+                                      (o.Kind, o.AId, o.APath, o.BId, o.BPath, o.MinSize, o.Types, o.Extensions);
+}
+
 public sealed class AppSettings
 {
     public string? MicrosoftClientId { get; set; }
@@ -14,6 +35,14 @@ public sealed class AppSettings
     /// <summary>Cartelle da non leggere mai (a qualunque livello).</summary>
     public List<string> ExcludedFolders { get; set; } = [.. Sources.ListContext.DefaultExcludedFolders];
     public List<string> RecentPaths { get; set; } = [];
+    public List<SavedJob> Jobs { get; set; } = [];
+
+    public void AddJob(SavedJob j)
+    {
+        Jobs.RemoveAll(j.SameAs);
+        Jobs.Insert(0, j);
+        if (Jobs.Count > 6) Jobs.RemoveRange(6, Jobs.Count - 6);
+    }
 
     public void AddRecent(string display)
     {

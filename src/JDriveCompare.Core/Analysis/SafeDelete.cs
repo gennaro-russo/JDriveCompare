@@ -1,0 +1,79 @@
+using JDriveCompare.Core.Models;
+using JDriveCompare.Core.Net;
+using JDriveCompare.Core.Sources;
+
+namespace JDriveCompare.Core.Analysis;
+
+public sealed record DeleteOutcome(int Requested, List<MatchRow> Deleted, List<(MatchRow Row, string Why)> Kept)
+{
+    public long Bytes => Deleted.Sum(x => x.Source.Size);
+}
+
+/// <summary>
+/// Cancellazione dalla sorgente. Non si fida dell'analisi già fatta: rilegge adesso le due parti e
+/// tocca solo i file che non sono cambiati e la cui copia identica esiste ancora.
+/// </summary>
+public static class SafeDelete
+{
+    public static bool IsAvailable(SearchResult r) => r.Source.Source is IFileDeleter { CanDelete: true };
+
+    public static async Task<DeleteOutcome> RunAsync(SearchResult r, IReadOnlyCollection<MatchRow> chosen, ConnectionManager? net,
+        IProgress<string>? log, IProgress<HashProgress>? progress, Action<IReadOnlyList<MatchRow>>? beforeDelete, CancellationToken ct)
+    {
+        if (r.Source.Source is not IFileDeleter { CanDelete: true } del) throw new InvalidOperationException("Da questa sorgente l'app non può cancellare.");
+        var allowed = r.Deletable(false).ToHashSet();
+        var kept = new List<(MatchRow, string)>();
+        var rows = new List<MatchRow>();
+        foreach (var x in chosen)
+            if (allowed.Contains(x)) rows.Add(x); else kept.Add((x, "non è tra i cancellabili"));
+
+        async Task<ILookup<string, FileEntry>> Now(Location l, CancellationToken c)
+        {
+            Task<List<FileEntry>> Read(CancellationToken t) => l.Source.ListFilesAsync(l.Root, new ListContext { ExcludedFolders = [] }, log, t);
+            var list = net != null ? await net.RunAsync(Read, "il controllo prima di cancellare", log, c) : await Read(c);
+            return list.ToLookup(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        }
+
+        log?.Report("Controllo che le copie esistano ancora…");
+        var dst = await Now(r.Destination, ct);
+        var src = await Now(r.Source, ct);
+        var ready = new List<MatchRow>();
+        foreach (var x in rows)
+        {
+            var why = src[x.Source.Path].Count() != 1 || !Same(src[x.Source.Path].First(), x.Source) ? "nel frattempo è cambiato o non c'è più"
+                : dst[x.Match!.Path].Count() != 1 || !Same(dst[x.Match.Path].First(), x.Match) ? "la copia non c'è più o è cambiata"
+                : null;
+            if (why == null) ready.Add(x); else kept.Add((x, why));
+        }
+        if (ready.Count == 0) return new(chosen.Count, [], kept);
+        beforeDelete?.Invoke(ready);
+        log?.Report($"Cancello {ready.Count:N0} file…");
+        string? error = null;
+        try { await del.DeleteAsync(r.Source.Root, ready.Select(x => x.Source).ToList(), progress, ct); }
+        catch (OperationCanceledException) { error = "cancellazione interrotta"; }
+        catch (Exception ex) when (ex is InvalidOperationException or NetworkException or IOException or UnauthorizedAccessException) { error = ex.Message; }
+
+        // conta solo ciò che è davvero sparito; il cloud può metterci qualche secondo ad accorgersene
+        var deleted = new List<MatchRow>();
+        for (int i = 0; ; i++)
+        {
+            var after = await Now(r.Source, CancellationToken.None);
+            deleted = ready.Where(x => !after.Contains(x.Source.Path)).ToList();
+            if (deleted.Count == ready.Count || error != null || i == 2) break;
+            await Task.Delay(TimeSpan.FromSeconds(r.Source.Source.IsRemote && r.Source.Source is not PhoneUsbSource ? 6 : 0), CancellationToken.None);
+        }
+        var gone = deleted.ToHashSet();
+        kept.AddRange(ready.Where(x => !gone.Contains(x)).Select(x => (x, error ?? "non è stato possibile cancellarlo")));
+        r.Rows.RemoveAll(gone.Contains);
+        return new(chosen.Count, deleted, kept);
+    }
+
+    /// <summary>Stesso file di quando è stato analizzato. In caso di dubbio: no.</summary>
+    private static bool Same(FileEntry now, FileEntry then)
+    {
+        if (now.Size != then.Size) return false;
+        var common = now.Hashes.Keys.Where(then.Hashes.ContainsKey).ToList();
+        if (common.Count > 0) return common.All(k => now.Hashes[k] == then.Hashes[k]);
+        return now.ModTime.HasValue && now.ModTime == then.ModTime;
+    }
+}

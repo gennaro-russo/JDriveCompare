@@ -12,21 +12,51 @@ public interface IPhoneSession : IDisposable
     IEnumerable<string> Folders(string path);
     IEnumerable<PhoneFile> Files(string path);
     Stream Open(PhoneFile file);
+    void Delete(PhoneFile file);
 }
 
 public interface IPhoneConnector
 {
     string DeviceId { get; }
     string Name { get; }
-    IPhoneSession Connect();
+    IPhoneSession Connect(bool write = false);
 }
 
 /// <summary>
 /// Telefono collegato con il cavo in modalità «Trasferimento file». I file vengono letti in streaming:
-/// niente copie sul PC e nessuna modifica sul telefono.
+/// niente copie sul PC. Il telefono si apre in scrittura solo per una cancellazione confermata.
 /// </summary>
-public sealed class PhoneUsbSource(IPhoneConnector phone) : IFileSource
+public sealed class PhoneUsbSource(IPhoneConnector phone) : IFileSource, IFileDeleter
 {
+    public bool CanDelete => true;
+    public bool IsPermanent => true;
+    public string TrashNote => "Dal telefono la cancellazione è DEFINITIVA: non c'è un cestino. Resta la copia verificata.";
+
+    public Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, CancellationToken ct) => UseAsync(s =>
+    {
+        long total = files.Sum(f => f.Size), done = 0;
+        int n = 0, failures = 0;
+        string? last = null;
+        foreach (var f in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(new HashProgress(n, files.Count, done, total, f.Path));
+            try
+            {
+                s.Delete(new PhoneFile(PathUtil.Combine(root, f.Path), f.Size, f.ModTime, f.Id ?? ""));
+                failures = 0;
+            }
+            catch (Exception ex) when (IsDeviceError(ex))
+            {
+                last = ex.Message;
+                if (++failures >= 3) throw new IOException(last);
+            }
+            n++;
+            done += f.Size;
+        }
+        return true;
+    }, ct, write: true);
+
     // MTP gestisce una sola operazione alla volta
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -42,14 +72,14 @@ public sealed class PhoneUsbSource(IPhoneConnector phone) : IFileSource
         ex is IOException or COMException or UnauthorizedAccessException or InvalidOperationException
             or NotSupportedException or ArgumentException || ex.GetType().Name == "NotConnectedException";
 
-    private async Task<T> UseAsync<T>(Func<IPhoneSession, T> f, CancellationToken ct)
+    private async Task<T> UseAsync<T>(Func<IPhoneSession, T> f, CancellationToken ct, bool write = false)
     {
         await _gate.WaitAsync(ct);
         try
         {
             return await Task.Run(() =>
             {
-                using var s = phone.Connect();
+                using var s = phone.Connect(write);
                 return f(s);
             }, ct);
         }

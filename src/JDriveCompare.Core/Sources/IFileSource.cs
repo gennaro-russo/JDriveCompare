@@ -49,6 +49,17 @@ public interface IFileSource
     Task<Stream?> OpenReadAsync(string root, FileEntry file, CancellationToken ct);
 }
 
+/// <summary>Sorgente da cui si possono cancellare file (usata solo da SafeDelete, dopo la conferma).</summary>
+public interface IFileDeleter
+{
+    bool CanDelete { get; }
+    /// <summary>True se i file non passano da un cestino.</summary>
+    bool IsPermanent { get; }
+    /// <summary>Dove finiscono i file cancellati, da mostrare prima della conferma.</summary>
+    string TrashNote { get; }
+    Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, CancellationToken ct);
+}
+
 public static class PathUtil
 {
     public static string Normalize(string? p)

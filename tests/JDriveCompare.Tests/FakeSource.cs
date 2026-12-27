@@ -23,6 +23,7 @@ public sealed class FakeSource(string id, bool remote, params string[] nativeHas
 
     public FakeSource Add(string path, string text, DateTimeOffset? mod = null) => Add(path, Encoding.UTF8.GetBytes(text), mod);
 
+    public void Remove(string path) => _files.Remove(path);
     public string Id => id;
     public string DisplayName => id;
     public bool IsRemote => remote;

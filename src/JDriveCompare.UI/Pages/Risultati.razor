@@ -1,4 +1,5 @@
 @page "/risultati"
+@implements IDisposable
 @inject AppState State
 @inject IPlatform Platform
 @using JDriveCompare.Core.Reports
@@ -7,6 +8,15 @@
 {
     <h1>Risultati</h1>
     <section class="card"><p class="row"><span class="spinner small"></span> Verifica hash in corso: i risultati saranno disponibili al termine. <a href="analisi">Vedi avanzamento</a></p></section>
+}
+else if (State.Phase == JobPhase.Deleting)
+{
+    <h1>Cancellazione</h1>
+    <section class="card">
+        <p class="row"><span class="spinner"></span> <b>@(State.HashProgress is { } hp ? $"Cancellati {Format.Count(hp.FilesDone)} di {Format.Count(hp.FilesTotal)}" : "Ricontrollo i file e le copie…")</b></p>
+        <p class="muted">Lascia tutto collegato fino alla fine.</p>
+        <button class="btn" @onclick="State.Cancel"><span class="ms">stop</span> Interrompi</button>
+    </section>
 }
 else if (State.Result is not { } r)
 {
@@ -17,6 +27,10 @@ else
 {
     <h1>Risultati</h1>
     <p class="muted"><b>@r.Title</b><br />@Format.Date(r.When) · @(r.HashUsed != null ? $"confronto hash {r.HashUsed}" : "confronto per nome, dimensione e data")</p>
+    @if (State.Error != null)
+    {
+        <p class="note err"><span class="ms">error</span> @State.Error</p>
+    }
     @foreach (var n in r.Notes)
     {
         <p class="note"><span class="ms">info</span> @n</p>
@@ -47,6 +61,7 @@ else
                     <p class="muted">@StatusInfo.Help(_filterS.Value)</p>
                 }
             </section>
+            <DeletePanel Result="s" Rows="s.Deletable(false).Where(x => Match(x.Source.Path, x.Match?.Path)).ToList()" Filter="@_q" />
             <Toolbar @bind-Query="_q" OnExport="Export" Extra='[("Cancellabili (.txt)", "cancellabili"), ("Mancanti (.txt)", "mancanti")]' />
             var rows = s.Rows.Where(x => (_filterS == null || x.Status == _filterS) && Match(x.Source.Path, x.Match?.Path))
                 .OrderBy(x => x.Status).ThenByDescending(x => x.Source.Size).ToList();
@@ -135,6 +150,10 @@ else
 }
 
 @code {
+    protected override void OnInitialized() => State.Changed += OnChanged;
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+    public void Dispose() => State.Changed -= OnChanged;
+
     private MatchStatus? _filterS;
     private CompareStatus? _filterC;
     private string _q = "";

@@ -4,7 +4,7 @@ using MediaDevices;
 
 namespace JDriveCompare.Windows;
 
-/// <summary>Telefoni collegati via USB, letti con Windows Portable Devices (MTP), sempre in sola lettura.</summary>
+/// <summary>Telefoni collegati via USB, letti con Windows Portable Devices (MTP).</summary>
 internal sealed class MtpPhone(string deviceId, string name) : IPhoneConnector
 {
     public string DeviceId => deviceId;
@@ -32,11 +32,15 @@ internal sealed class MtpPhone(string deviceId, string name) : IPhoneConnector
         return null;
     }
 
-    public IPhoneSession Connect()
+    public IPhoneSession Connect(bool write = false)
     {
         var dev = MediaDevice.GetDevices().FirstOrDefault(d => d.DeviceId == deviceId)
                   ?? throw new IOException("telefono scollegato");
-        try { dev.Connect(MediaDeviceAccess.GenericRead, MediaDeviceShare.Read); }
+        try
+        {
+            if (write) dev.Connect(MediaDeviceAccess.GenericRead | MediaDeviceAccess.GenericWrite, MediaDeviceShare.Read);
+            else dev.Connect(MediaDeviceAccess.GenericRead, MediaDeviceShare.Read);
+        }
         catch { dev.Dispose(); throw; }
         return new Session(dev);
     }
@@ -55,6 +59,13 @@ internal sealed class MtpPhone(string deviceId, string name) : IPhoneConnector
                 f.PersistentUniqueId)).ToList();
 
         public Stream Open(PhoneFile file) => dev.GetFileInfo(Mtp(file.Path)).OpenRead();
+
+        public void Delete(PhoneFile file)
+        {
+            var f = dev.GetFileInfo(Mtp(file.Path));
+            if ((long)f.Length != file.Size) throw new IOException("il file è cambiato");
+            dev.DeleteFile(Mtp(file.Path));
+        }
 
         public void Dispose()
         {
