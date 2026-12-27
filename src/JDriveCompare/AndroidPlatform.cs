@@ -41,7 +41,7 @@ public sealed class AndroidPlatform : IPlatform
             new CloudAccount("onedrive", "OneDrive", "cloud", _ms, new OneDriveGraphSource(_http, _ms) { Net = net }),
             new CloudAccount("gdrive", "Google Drive", "add_to_drive", google, new GoogleDriveSource(_http, google) { Net = net }),
         ];
-        Updates = new UpdateClient(_http, UpdateClient.DefaultUrls);
+        _updates = new UpdateClient(_http, UpdateClient.DefaultUrls);
     }
 
     public string Name => "Android";
@@ -50,7 +50,8 @@ public sealed class AndroidPlatform : IPlatform
     public int AppBuild => int.TryParse(AppInfo.Current.BuildString, out var b) ? b : 0;
     public string DataDir => FileSystem.AppDataDirectory;
     public IReadOnlyList<CloudAccount> Accounts => _accounts;
-    public UpdateClient? Updates { get; }
+    private readonly UpdateClient _updates;
+    public IUpdateChecker? Updates => _updates;
 
     public void SettingsChanged() => _ms.Provider = OAuthProvider.Microsoft(_settings.Current.MicrosoftTenant);
 
@@ -94,7 +95,7 @@ public sealed class AndroidPlatform : IPlatform
             ctx.StartActivity(settings);
             throw new InvalidOperationException("Consenti «Installa app sconosciute» per JDriveCompare, poi premi di nuovo Scarica e installa.");
         }
-        var apk = await Updates!.DownloadAsync(manifest, Path.Combine(FileSystem.CacheDirectory, "updates"), progress, ct);
+        var apk = await _updates.DownloadAsync(manifest, Path.Combine(FileSystem.CacheDirectory, "updates"), progress, ct);
         var uri = AndroidX.Core.Content.FileProvider.GetUriForFile(ctx, ctx.PackageName + ".fileprovider", new Java.IO.File(apk));
         var intent = new Intent(Intent.ActionView);
         intent.SetDataAndType(uri, "application/vnd.android.package-archive");

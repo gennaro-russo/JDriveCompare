@@ -35,8 +35,8 @@ public interface IPlatform
 
     Task OpenUrlAsync(string url);
 
-    /// <summary>Solo Android: controllo e installazione aggiornamenti.</summary>
-    UpdateClient? Updates { get; }
+    /// <summary>Controllo degli aggiornamenti dell'app.</summary>
+    IUpdateChecker? Updates { get; }
     Task InstallUpdateAsync(UpdateManifest manifest, IProgress<double> progress, CancellationToken ct);
 
     /// <summary>Solo Windows: informazioni su rclone ("rclone v1.71" o errore).</summary>

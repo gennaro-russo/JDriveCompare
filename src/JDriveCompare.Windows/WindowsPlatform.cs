@@ -30,7 +30,10 @@ public sealed class WindowsPlatform : IPlatform
     public int AppBuild { get; } = Assembly.GetExecutingAssembly().GetName().Version?.Revision ?? 0;
     public string DataDir { get; }
     public IReadOnlyList<CloudAccount> Accounts => [];
-    public UpdateClient? Updates => null;
+    private readonly FileUpdateClient _updates = new(new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(20) }, FileUpdateClient.DefaultBaseUrls);
+    public IUpdateChecker? Updates => _updates;
+    /// <summary>Impostato dalla finestra: impedisce il riavvio durante un'analisi.</summary>
+    public Func<bool> IsBusy { get; set; } = () => false;
 
     private RcloneRunner CreateRunner()
     {
@@ -102,6 +105,14 @@ public sealed class WindowsPlatform : IPlatform
         return Task.CompletedTask;
     }
 
-    public Task InstallUpdateAsync(UpdateManifest manifest, IProgress<double> progress, CancellationToken ct) =>
-        throw new NotSupportedException();
+    public async Task InstallUpdateAsync(UpdateManifest manifest, IProgress<double> progress, CancellationToken ct)
+    {
+        const string busy = "C'è un'analisi in corso: aspetta che finisca, poi installa l'aggiornamento.";
+        if (IsBusy()) throw new UpdateException(busy);
+        var staging = Path.Combine(DataDir, "aggiornamento", manifest.Build.ToString());
+        await Task.Run(() => _updates.InstallAsync(manifest.Build, AppContext.BaseDirectory, staging, progress, ct), ct);
+        if (IsBusy()) throw new UpdateException("Aggiornamento installato: si attiva al prossimo avvio dell'app.");
+        Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true });
+        System.Windows.Application.Current.Dispatcher.Invoke(System.Windows.Application.Current.Shutdown);
+    }
 }

@@ -77,7 +77,7 @@ sealed class PreviewPlatform(string kind) : IPlatform
     public IReadOnlyList<CloudAccount> Accounts { get; } = kind == "android"
         ? [new CloudAccount("onedrive", "OneDrive", "cloud", null!, null!), new CloudAccount("gdrive", "Google Drive", "add_to_drive", null!, null!)]
         : [];
-    public UpdateClient? Updates => null;
+    public IUpdateChecker? Updates => null;
     public Task<IReadOnlyList<SourceOption>> GetSourcesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<SourceOption>>(_sources);
     public Task<string> SaveFileAsync(string fileName, byte[] content, string mime) => Task.FromResult($"Salvato in Documenti\\JDriveCompare\\{fileName}");
     public Task OpenUrlAsync(string url) => Task.CompletedTask;

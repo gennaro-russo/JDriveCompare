@@ -24,7 +24,9 @@ public partial class MainWindow : Window
         services.AddSingleton(settings);
         services.AddSingleton(net);
         services.AddSingleton<IPlatform>(platform);
-        services.AddSingleton(new AppState(settings, net, platform));
+        var state = new AppState(settings, net, platform);
+        platform.IsBusy = () => state.IsBusy;
+        services.AddSingleton(state);
         Resources.Add("services", services.BuildServiceProvider());
         InitializeComponent();
         WebView.Services = (IServiceProvider)Resources["services"];

@@ -25,7 +25,7 @@ public sealed class UpdateException(string message, Exception? inner = null) : E
 /// Aggiornamento automatico dell'APK: legge latest.json (prima raw.githubusercontent, poi GitHub Pages),
 /// scarica l'APK in un file .part, verifica lo sha256.
 /// </summary>
-public sealed class UpdateClient(HttpClient http, IReadOnlyList<string> manifestUrls)
+public sealed class UpdateClient(HttpClient http, IReadOnlyList<string> manifestUrls) : IUpdateChecker
 {
     public static readonly string[] DefaultUrls =
     [

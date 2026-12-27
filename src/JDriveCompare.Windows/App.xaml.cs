@@ -12,5 +12,11 @@ public partial class App : Application
             ex.Handled = true;
         };
         base.OnStartup(e);
+        // dopo un aggiornamento: la versione di prima può essere ancora in chiusura
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            JDriveCompare.Core.Update.FileUpdateClient.CleanUp(AppContext.BaseDirectory);
+        });
     }
 }
