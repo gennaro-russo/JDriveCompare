@@ -98,6 +98,11 @@ public class TakeoutZipTests
         Assert.Equal(MatchStatus.Missing, Row("DSC2.jpg").Status);
         Assert.Contains(r.Notes, n => n.Contains("003.zip") && n.Contains("rovinato"));
         Assert.DoesNotContain(r.Notes, n => n.Contains("altro.zip"));
+        // mappa completa: nome, dimensione e hash di ogni file, anche dei mancanti
+        Assert.All(r.Rows, x => Assert.True(x.Source.Hashes.ContainsKey("quickxor"), x.Source.Path));
+        var map = JDriveCompare.Core.Reports.CsvExport.ZipMap(r).Split('\n');
+        Assert.Equal(6, map.Length);
+        Assert.Contains(map, l => l.StartsWith((cloud ? "Backup/" : "") + "takeout-20240101T000000Z-001.zip;" + Y + "DSC2.jpg;DSC2.jpg;2000000;quickxor;" + FakeSource.Hash(R(3, 2_000_000), "quickxor") + ";2023-06-20"));
         var m = MonthReport.Build(r);
         Assert.Equal([(2023, 7, 1), (2023, 6, 1), (2023, 5, 0)], m.Select(x => (x.Year, x.Month, x.Left)));
         Assert.False(SafeDelete.IsAvailable(r)); // dagli zip non si cancella
@@ -112,6 +117,9 @@ public class TakeoutZipTests
         Assert.All(MonthReport.Build(r), x => Assert.Equal(0, x.Left));
         // la seconda analisi non rilegge ciò che ha già verificato
         long before = c.Bytes;
+        var again = await new CompareEngine(null, _t + "/cache").SearchAsync(new Location(new TakeoutZipSource(inner), cloud ? "" : _t), new Location(Dest(), ""), new AnalysisOptions { Verify = true, MediaOnly = true }, null, default);
+        Assert.Null(again.PendingVerify); Assert.All(again.Rows, x => Assert.NotEmpty(x.Source.Hashes));
+        before = c.Bytes;
         await Search(new TakeoutZipSource(inner), Dest(), cloud ? "" : _t, _t + "/cache");
         Assert.True(c.Bytes - before < 4_500_000, (c.Bytes - before).ToString());
     }

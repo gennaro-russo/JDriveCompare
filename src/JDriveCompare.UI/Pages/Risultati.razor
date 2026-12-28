@@ -87,6 +87,7 @@ else
             </section>
             @if (s.Source.Source is TakeoutZipSource || s.Source.Source.Id.StartsWith(TakeoutZipSource.Prefix))
             {
+                <ZipMapPanel Result="s" OnExport="@(() => Export("mappa"))" />
                 <MonthPanel Result="s" OnPick="l => { _sel.Clear(); _sel.UnionWith(l); (_filterS, _q, _folder) = (null, string.Empty, null); }" />
             }
             _sel.IntersectWith(s.Rows);
@@ -277,6 +278,7 @@ else
         (string name, byte[] data, string mime) file = what switch
         {
             "csv" => ($"JDriveCompare_{r.Kind}_{stamp}.csv", CsvExport.ToExcelBytes(CsvExport.Build(r)), "text/csv"),
+            "mappa" => ($"mappa_zip_takeout_{stamp}.csv", CsvExport.ToExcelBytes(CsvExport.ZipMap((SearchResult)r)), "text/csv"),
             "cancellabili" => ($"cancellabili_da_{Slug(((SearchResult)r).Source.Display)}_{stamp}.txt", Txt(((SearchResult)r).Deletable(false).Where(x => !x.Source.SamePath).Select(x => x.Source.Path)), "text/plain"),
             "mancanti" => ($"mancanti_da_{Slug(((SearchResult)r).Source.Display)}_{stamp}.txt", Txt(((SearchResult)r).ToCopy.Where(x => !x.Source.SamePath).Select(x => x.Source.Path)), "text/plain"),
             "soloA" => ($"solo_in_A_{stamp}.txt", Txt(((CompareResult)r).Rows.Where(x => x.Status == CompareStatus.OnlyInA).Select(x => x.Any.Path)), "text/plain"),

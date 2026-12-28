@@ -15,7 +15,8 @@
     <PathLink Loc="Loc" File="File" Css="small wrapped" />
     <p>@Format.Bytes(File.Size)@(Other != null && Other.Size != File.Size ? (File.Size > Other.Size ? " (più grande)" : " (più piccolo)") : "")@(_p?.Width != null ? $" · {_p.Width}×{_p.Height}" : "")<br />
         @if ((_p?.Taken ?? File.PhotoTaken) is { } taken) { <span>Scattata: @taken.DateTime.ToString("dd/MM/yyyy HH:mm")<br /></span> }
-        <span class="muted">Data del file: @Format.Date(File.Date)</span></p>
+        <span class="muted">Data del file: @Format.Date(File.Date)</span>
+        @foreach (var h in File.Hashes) { <br /><small class="muted hash" title="Impronta del contenuto">@h.Key: @h.Value</small> }</p>
     @if (Loc.Source is ILinkSource) { <PathLink Loc="Loc" File="File" Folder="false" Icon="open_in_new" Text="@(Loc.Source is TakeoutZipSource ? "Apri l'archivio" : Loc.Source.IsRemote ? "Apri il file" : "Mostra nel PC")" Css="btn" /> }
 </div>
 @code {

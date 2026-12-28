@@ -1,7 +1,7 @@
 {
- "version": "1.7.0",
- "build": 12,
- "notes": "Google Foto: l'app legge gli zip di Google Takeout senza estrarli, copia su OneDrive ciò che manca e dice mese per mese cosa puoi cancellare.",
+ "version": "1.7.1",
+ "build": 13,
+ "notes": "Google Foto: legge gli zip di Google Takeout senza estrarli, mappa ogni file con nome, dimensione e hash, copia su OneDrive ciò che manca e dice mese per mese cosa puoi cancellare.",
  "files": [
   {
    "path": "Accessibility.dll",
@@ -20,27 +20,27 @@
   },
   {
    "path": "JDriveCompare.Core.dll",
-   "sha256": "916dfb16d3c2c150cdb70cdece8c2436d80aea2dbe047ba4e13a961c54a65f33",
-   "size": 436736
+   "sha256": "c9e5fc97271dfa54f6d92f17213c13f50a16a76aa66ecb25bbf6ee9671538204",
+   "size": 438272
   },
   {
    "path": "JDriveCompare.UI.dll",
-   "sha256": "cdc7d360dee67b99f0a8eee8223572c947b232f3fdb5bc777234352bded2d646",
-   "size": 258560
+   "sha256": "ecbd8bb06ee02a25ba2fbcbde7267c994ac04644bdd561fdaf82087238b61b68",
+   "size": 262656
   },
   {
    "path": "JDriveCompare.deps.json",
-   "sha256": "05e4bd79125a6588edead828ae89d4c1792f8cd54bb70cfabab0d5ec1f27b01f",
+   "sha256": "34402d8eacb2f7c13b068cdd556ea7f328ff518ef4551566d679bce6565518c9",
    "size": 61194
   },
   {
    "path": "JDriveCompare.dll",
-   "sha256": "838048f0a8949d7ba8252e83582023788b7fc35eb05f50a639ef56352feee33e",
+   "sha256": "6322652b7d9cc745c7299bef4a251f1efe601a3f8c2b69b33687a3e57b8e91c8",
    "size": 53248
   },
   {
    "path": "JDriveCompare.exe",
-   "sha256": "6852317aa7fb7cb3af8ab6a28bac14aff7cb8c635d48447db3643d0300929edc",
+   "sha256": "d76f5072adc16685ae0a60d8bc7ece1b73801c6ae674b7b000c1c9f3610af982",
    "size": 184320
   },
   {
@@ -50,7 +50,7 @@
   },
   {
    "path": "JDriveCompare.staticwebassets.endpoints.json",
-   "sha256": "c17233ac2ea972fd57fbe5fa16b21b578e0716a81187dcb7fdf7e46d2b484837",
+   "sha256": "d601832e4f48924fff3e7a8d6c45fdc544323e2381a0b9703ee0f0ec8043f9fd",
    "size": 9489
   },
   {
@@ -2100,18 +2100,18 @@
   },
   {
    "path": "wwwroot/_content/JDriveCompare.UI/app.css",
-   "sha256": "a85320b0a70c824207c823ce1536b4ddbf83f4c02f6840ade3497258fea52365",
-   "size": 19639
+   "sha256": "00c461e97378f2071d756d458643acaa5517c3bc56ff363c22844527d6bdcf7a",
+   "size": 19728
   },
   {
    "path": "wwwroot/_content/JDriveCompare.UI/app.css.br",
-   "sha256": "94138f1f4de6aac00b572dca549e1235d947d90a0c48e458ded6d64162b4fad7",
-   "size": 4051
+   "sha256": "70d014b51aea7977e9341758cda233daa88515035ff0beeb96f8016b23622b68",
+   "size": 4089
   },
   {
    "path": "wwwroot/_content/JDriveCompare.UI/app.css.gz",
-   "sha256": "32ab4894647963483cc0df3011e1925dffc0b77cb892c7ffbed7de09872cab40",
-   "size": 4667
+   "sha256": "a91359f36eaeafd27011fbf884b090eab62041c1ecf7b05915dac274f9d29735",
+   "size": 4704
   },
   {
    "path": "wwwroot/_framework/blazor.modules.json",

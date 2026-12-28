@@ -266,3 +266,5 @@ h1:focus { outline: none; }
 .months { max-height: 50vh; }
 .month { display: flex; align-items: center; gap: 10px; padding: 6px 12px; min-height: 44px; border-bottom: 1px solid var(--border); }
 .month.year { background: var(--surface2); justify-content: space-between; min-height: 36px; }
+
+.hash { font-family: Consolas, monospace; overflow-wrap: anywhere; user-select: text; }

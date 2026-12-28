@@ -1,0 +1,29 @@
+<section class="card">
+    <h2><span class="ms">folder_zip</span> Mappa degli archivi</h2>
+    <p><b>@Format.Count(_mapped) di @Format.Count(Result.Rows.Count) file</b> mappati con nome, dimensione e hash@(Result.HashUsed != null ? " " + Result.HashUsed : "").
+        @if (_mapped < Result.Rows.Count) { <span class="c-orange">Per completarla ripeti l'analisi con «Verifica il contenuto»: i file già mappati non vengono riletti.</span> }</p>
+    <div class="list months">
+        @foreach (var z in _zips)
+        {
+            <div class="month"><span class="ms @(z.Mapped == z.Files ? "c-green" : "c-orange")">@(z.Mapped == z.Files ? "check_circle" : "pending")</span>
+                <span class="grow name">@z.Name</span><small class="muted nowrap">@Format.Count(z.Mapped) di @Format.Count(z.Files) · @Format.Bytes(z.Bytes)</small></div>
+        }
+    </div>
+    <button class="btn" style="margin-top:10px" @onclick="OnExport"><span class="ms">table_view</span> Esporta la mappa (.csv per Excel)</button>
+</section>
+@code {
+    [Parameter, EditorRequired] public SearchResult Result { get; set; } = null!;
+    [Parameter] public EventCallback OnExport { get; set; }
+    private int _mapped;
+    private List<(string Name, int Files, int Mapped, long Bytes)> _zips = [];
+    private (SearchResult?, int, int) _seen;
+    protected override void OnParametersSet()
+    {
+        var k = (Result, Result.Rows.Count, Result.Rows.Count(r => r.Source.Hashes.Count > 0));
+        if (_seen.Equals(k)) return;
+        _seen = k;
+        _mapped = k.Item3;
+        _zips = Result.Rows.GroupBy(r => TakeoutZipSource.Split(r.Source).Zip).OrderBy(g => g.Key)
+            .Select(g => (g.Key, g.Count(), g.Count(r => r.Source.Hashes.Count > 0), g.Sum(r => r.Source.Size))).ToList();
+    }
+}

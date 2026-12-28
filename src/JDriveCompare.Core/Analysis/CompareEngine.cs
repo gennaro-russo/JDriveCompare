@@ -234,7 +234,9 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
             or MatchStatus.RenamedSizeDate or MatchStatus.SizeOnly).ToList();
         if (o.VerifyOnlySameName) todo = todo.Where(x => x.Status is MatchStatus.NameSizeDate or MatchStatus.NameSize).ToList();
         todo = todo.Where(x => x.Source.Size > 0).ToList();
-        if (todo.Count == 0) return null;
+        // degli archivi si mappano tutti i file, anche quelli senza un possibile gemello
+        bool mapAll = r.Source.Source is ISequentialSource;
+        if (todo.Count == 0 && !mapAll) return null;
 
         var tA = DominantHashes(A);
         var tB = DominantHashes(B);
@@ -251,6 +253,12 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
             // ogni candidato senza quell'hash va calcolato, altrimenti la verifica non può escluderlo
             foreach (var b in r.DestinationIndex.GetValueOrDefault(row.Source.Size) ?? [])
                 if (!r.IsSelf(row.Source, b) && !b.Hashes.ContainsKey(htype) && seenB.Add(b)) plan.NeedB.Add(b);
+        }
+        if (mapAll)
+        {
+            var order = r.Rows.Select(x => x.Source).Where(f => f.Size > 0 && !f.Hashes.ContainsKey(htype)).ToList();
+            plan.NeedA.Clear();
+            plan.NeedA.AddRange(order);
         }
         return plan.IsEmpty ? null : plan;
     }
@@ -297,7 +305,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         foreach (var type in HashTypes.Computable)
         {
             int found = 0;
-            foreach (var row in r.Rows.Where(x => x.Match != null && !x.Source.Hashes.ContainsKey(type)))
+            foreach (var row in r.Rows.Where(x => (x.Match != null || r.Source.Source is ISequentialSource) && !x.Source.Hashes.ContainsKey(type)))
                 if (_hashes.TryFill(r.Source, row.Source, type)) found++;
             if (found == 0) continue;
             known += found;

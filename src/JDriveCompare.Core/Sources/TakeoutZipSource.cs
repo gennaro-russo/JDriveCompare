@@ -35,6 +35,13 @@ public sealed partial class TakeoutZipSource(IFileSource inner, ConnectionManage
     public string DisplayPath(string root) => "zip Takeout in " + inner.DisplayPath(root);
     public Task<IReadOnlyList<FolderEntry>> ListFoldersAsync(string path, CancellationToken ct) => inner.ListFoldersAsync(path, ct);
 
+    /// <summary>L'archivio che contiene il file, e il percorso al suo interno.</summary>
+    public static (string Zip, string Inside) Split(FileEntry f)
+    {
+        var p = f.Id?.Split('\n');
+        return p is { Length: 3 } ? (p[1], f.Path[(p[1].Length + 1)..]) : ("", f.Path);
+    }
+
     private static FileEntry ZipOf(FileEntry f)
     {
         var p = f.Id!.Split('\n');

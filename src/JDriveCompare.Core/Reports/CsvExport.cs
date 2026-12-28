@@ -22,6 +22,22 @@ public static class CsvExport
         _ => "",
     };
 
+    /// <summary>Mappa degli archivi: un file per riga, con nome, dimensione e impronta.</summary>
+    public static string ZipMap(SearchResult r)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine(Line("archivio", "percorso_nell_archivio", "nome", "dimensione_byte", "tipo_hash", "hash", "data_scatto", "esito", "copia"));
+        foreach (var row in r.Rows)
+        {
+            var f = row.Source;
+            var (zip, inside) = JDriveCompare.Core.Sources.TakeoutZipSource.Split(f);
+            var type = r.HashUsed != null && f.Hashes.ContainsKey(r.HashUsed) ? r.HashUsed : f.Hashes.Keys.FirstOrDefault() ?? "";
+            sb.AppendLine(Line(zip, inside, f.Name, f.Size, type, f.Hashes.GetValueOrDefault(type), PhotoDates.Of(f) is { Sure: true } d ? d.When.ToString("yyyy-MM-dd HH:mm:ss") : "",
+                StatusInfo.Title(row.Status), row.CopiedTo ?? row.Match?.Path));
+        }
+        return sb.ToString();
+    }
+
     public static string Search(SearchResult r)
     {
         var sb = new StringBuilder();

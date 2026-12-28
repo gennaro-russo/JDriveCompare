@@ -31,7 +31,7 @@ else
     }
     @if (_a?.Option?.IsTakeout == true)
     {
-        <p class="note"><span class="ms">folder_zip</span> <span>L'app legge gli archivi <b>takeout-….zip</b> senza estrarli. Lascia vuota la cartella per cercarli ovunque. Se sono sul PC, scegli «Zip di Takeout su questo PC» e la cartella che li contiene. La verifica legge il contenuto da Internet: con molti GB può durare ore, ma puoi interromperla e riprenderla.</span></p>
+        <p class="note"><span class="ms">folder_zip</span> <span>L'app legge gli archivi <b>takeout-….zip</b> senza estrarli. Lascia vuota la cartella per cercarli ovunque. Se sono sul PC, scegli «Zip di Takeout su questo PC» e la cartella che li contiene. Di ogni file salva nome, dimensione e hash. Per l'hash deve leggere tutto il contenuto: con molti GB su OneDrive può durare ore, ma puoi interrompere e riprendere, e va fatto una volta sola.</span></p>
     }
     <section class="card">
         @if (Platform.UsesRclone)
