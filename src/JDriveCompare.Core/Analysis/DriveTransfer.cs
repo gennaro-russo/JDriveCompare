@@ -46,6 +46,7 @@ public static class DriveTransfer
         var dst = await Net(c => r.Destination.Source.ListFilesAsync("", new ListContext { ExcludedFolders = [] }, log, c), "la lettura della destinazione");
         var src = (await Net(c => r.Source.Source.ListFilesAsync(r.Source.Root, new ListContext { ExcludedFolders = [] }, log, c), "la lettura della sorgente"))
             .ToLookup(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        bool byId = SafeDelete.ById(r.Source.Source);
         var free = new FreePaths(dst);
         var byContent = new ConcurrentDictionary<(long, string), string>();
         foreach (var f in dst) foreach (var h in f.Hashes) byContent.TryAdd((f.Size, h.Key.ToLowerInvariant() + h.Value), f.Path);
@@ -68,7 +69,7 @@ public static class DriveTransfer
             string? why = null;
             try
             {
-                if (src[f.Path].Count() != 1 || !SafeDelete.Same(src[f.Path].First(), f)) { why = "nel frattempo è cambiato o non c'è più"; return; }
+                if (SafeDelete.Locate(src, f, byId) is not { } now || !SafeDelete.Same(now, f)) { why = "nel frattempo è cambiato o non c'è più"; return; }
                 if (new DriveInfo(Path.GetFullPath(tempDir)).AvailableFreeSpace < f.Size + (1L << 30)) { why = "poco spazio libero sul PC per la copia temporanea"; return; }
                 await Net0(t => fetch.DownloadAsync(r.Source.Root, f, tmp, t), "la copia");
                 var hash = await HashesAsync(tmp, c);
@@ -122,7 +123,11 @@ public static class DriveTransfer
         try
         {
             // i file piccoli in parallelo, i grandi uno alla volta per non riempire il disco
-            await Parallel.ForEachAsync(rows.Where(x => x.Source.Size < 200L << 20), new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct }, async (x, c) => await One(x, c));
+            // prima un file per contenuto, poi i suoi doppioni: così non si caricano due volte
+            var small = rows.Where(x => x.Source.Size < 200L << 20).ToList();
+            var first = small.DistinctBy(x => (x.Source.Size, x.Source.Hashes.GetValueOrDefault(HashTypes.Md5) ?? x.Source.Path + x.Source.Id)).ToHashSet();
+            foreach (var part in new[] { small.Where(first.Contains), small.Where(x => !first.Contains(x)) })
+                await Parallel.ForEachAsync(part, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct }, async (x, c) => await One(x, c));
             foreach (var x in rows.Where(x => x.Source.Size >= 200L << 20)) { ct.ThrowIfCancellationRequested(); await One(x, ct); }
         }
         catch (OperationCanceledException) { stopped = true; }
@@ -145,8 +150,8 @@ public static class DriveTransfer
             string? error = null;
             try { await ((IFileDeleter)r.Source.Source).DeleteAsync(r.Source.Root, good.Select(g => g.Row.Source).ToList(), progress, _ => { }, ct); }
             catch (Exception ex) when (ex is InvalidOperationException or NetworkException or IOException or OperationCanceledException) { error = ex is OperationCanceledException ? "interrotto" : ex.Message; }
-            var after = (await Net(c => r.Source.Source.ListFilesAsync(r.Source.Root, new ListContext { ExcludedFolders = [] }, null, c), "il controllo finale")).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var gone = good.Where(g => !after.Contains(g.Row.Source.Path)).Select(g => g.Row).ToHashSet();
+            var after = (await Net(c => r.Source.Source.ListFilesAsync(r.Source.Root, new ListContext { ExcludedFolders = [] }, null, c), "il controllo finale")).ToLookup(f => f.Path, StringComparer.OrdinalIgnoreCase);
+            var gone = good.Where(g => !SafeDelete.IsThere(after, g.Row.Source, byId)).Select(g => g.Row).ToHashSet();
             removed = gone.Count;
             kept.AddRange(good.Where(g => !gone.Contains(g.Row)).Select(g => (g.Row, "copiato, ma l'originale è ancora al suo posto" + (error != null ? ": " + error : ""))));
             r.Rows.RemoveAll(gone.Contains);

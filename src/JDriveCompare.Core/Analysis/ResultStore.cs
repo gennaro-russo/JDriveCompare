@@ -140,7 +140,7 @@ public sealed class ResultStore(string dir)
             s.SetOverlapRules(d.Synced);
             foreach (var x in d.Rows)
                 s.Rows.Add(new MatchRow { Source = files[x.A], Match = At(x.B), Status = (MatchStatus)x.St, Similar = x.Sim?.Select(i => files[i]).ToList() ?? [], Verdict = (Verdict)x.V, CopiedTo = x.C });
-            foreach (var i in d.Ambiguous) s.AmbiguousSources.Add(files[i]);
+            foreach (var i in d.Ambiguous) { files[i].SamePath = true; s.AmbiguousSources.Add(files[i]); }
             r = s;
         }
         else if (d.Kind == "confronta")

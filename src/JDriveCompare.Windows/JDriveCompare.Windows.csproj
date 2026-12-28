@@ -10,10 +10,10 @@
     <RootNamespace>JDriveCompare.Windows</RootNamespace>
     <AssemblyName>JDriveCompare</AssemblyName>
     <ApplicationIcon>appicon.ico</ApplicationIcon>
-    <Version>1.5.0</Version>
+    <Version>1.5.1</Version>
     <!-- l'ultima cifra è il numero di build usato dagli aggiornamenti: +1 a ogni rilascio -->
-    <AssemblyVersion>1.5.0.9</AssemblyVersion>
-    <FileVersion>1.5.0.9</FileVersion>
+    <AssemblyVersion>1.5.1.10</AssemblyVersion>
+    <FileVersion>1.5.1.10</FileVersion>
     <Product>JDriveCompare</Product>
     <Company>Gennaro Russo</Company>
   </PropertyGroup>

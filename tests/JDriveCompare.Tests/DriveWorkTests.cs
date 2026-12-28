@@ -285,6 +285,56 @@ public class DriveWorkTests
         Assert.Equal((61.0, 1080), (v.Duration!.Value.TotalSeconds, v.Height)); Assert.Contains("cdn.example-/t", auth);
     }
 
+    /// <summary>Google Drive: due file con lo stesso nome nella stessa cartella, più uno diverso con lo stesso nome.</summary>
+    [Fact]
+    public async Task SameNameInSameFolder_IsHandledById()
+    {
+        if (!File.Exists("/usr/local/bin/rclone")) return;
+        // rclone finto: solo l'elenco; ogni altro comando fallisce, così si vede che non viene usato
+        string Md5(string x) => FakeSource.Hash(Encoding.UTF8.GetBytes(x), "md5");
+        var files = new Dictionary<string, string> { ["A"] = "foto", ["B"] = "foto", ["C"] = "unica", ["D"] = "unica" };
+        var trashed = new List<string>(); bool denied = false; int tokens = 0;
+        void Write() => File.WriteAllText(_t + "/ls.json", "[" + string.Join(",", files.Keys.Except(trashed).Select(i => $$"""{"Path":"Matrimonio/{{(i is "A" or "B" ? "x" : "y")}}.jpg","Size":{{files[i].Length}},"ModTime":"2025-12-13T15:5{{i[0] - 'A'}}:00Z","ID":"{{i}}","Hashes":{"md5":"{{Md5(files[i])}}"} }""")) + "]");
+        Write();
+        var exe = _t + "/rclone.sh";
+        File.WriteAllText(exe, $"#!/bin/sh\nif [ \"$1\" = lsjson ]; then cat {_t}/ls.json; elif [ \"$1\" = config ]; then echo '{{}}'; else echo \"$@\" >> {_t}/usati; exit 1; fi\n");
+        File.SetUnixFileMode(exe, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var http = new HttpClient(new StubHandler(async r =>
+        {
+            var id = r.RequestUri!.AbsolutePath.Split('/').Last();
+            if (r.Method != HttpMethod.Patch) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(files[id]) };
+            if (denied) return new(HttpStatusCode.Forbidden) { Content = new StringContent("{}") };
+            Assert.Equal("""{"trashed":true}""", await r.Content!.ReadAsStringAsync());
+            trashed.Add(id); Write();
+            return StubHandler.Json("{}");
+        }));
+        var g = new RcloneSource(new RcloneRunner(exe), "gd", "drive") { Previews = new GoogleDriveSource(http, new CountTok(() => tokens++)) };
+        var o = new FakeDrive("o", "quickxor").Add("Immagini/Download/x.jpg", "foto");
+        var r = await Search(g, o);
+        Assert.Equal(2, r.Deletable(false).Count());
+        // il giro sul disco non perde la distinzione
+        var st = new ResultStore(_t + "/r"); st.Save(r); r = (SearchResult)st.Load(r.StoreId!, (i, _) => i == g.Id ? g : o);
+        denied = true;
+        var d = await SafeDelete.RunAsync(r, r.Deletable(false).ToList(), null, null, null, null, default);
+        Assert.Equal((0, 1), (d.Deleted.Count, tokens)); // rifiutato: un solo nuovo tentativo, nulla di cancellato
+        denied = false;
+        d = await SafeDelete.RunAsync(r, r.Deletable(false).Take(1).ToList(), null, null, null, null, default);
+        Assert.Equal(("A", 1), (Assert.Single(trashed), d.Deleted.Count)); // il gemello resta
+        d = await SafeDelete.RunAsync(r, r.Deletable(false).ToList(), null, null, null, null, default);
+        Assert.Equal(["A", "B"], trashed);
+        // i due mancanti con lo stesso nome: una sola copia, poi via entrambi
+        var t = await Move(r, true);
+        Assert.Equal((1, 1, 2, 2), (t.Copied, t.AlreadyThere, t.Removed, o.F.Count));
+        Assert.Equal(4, trashed.Count);
+        Assert.False(File.Exists(_t + "/usati"), File.Exists(_t + "/usati") ? File.ReadAllText(_t + "/usati") : "");
+        // senza identificativi resta bloccato
+        trashed.Clear(); Write();
+        var blind = await Search(new RcloneSource(new RcloneRunner(exe), "gd", "drive"), o);
+        Assert.Empty(blind.Deletable(false)); Assert.Empty(blind.Transferable(true));
+    }
+
+    private sealed class CountTok(Action inv) : IAccessTokenProvider { public Task<string> GetAccessTokenAsync(CancellationToken ct) => Task.FromResult("t"); public Task InvalidateAsync() { inv(); return Task.CompletedTask; } }
+
     [Theory]
     [InlineData(true, "Backup/BCK_20261228/Foto/IMG_20240602_093000.jpg")] [InlineData(false, "Backup/BCK_20261228/IMG_20240602_093000.jpg")]
     public async Task Transfer_ChosenFiles_ToNewFolder(bool keep, string expected)

@@ -91,7 +91,14 @@ else
             {
                 var safe = s.Deletable(false).Concat(s.ConfirmedSame).Count(_sel.Contains);
                 <div class="note sel"><span class="ms">check_box</span><div class="grow"><b>@Format.Count(_sel.Count) file scelti</b> (@Format.Bytes(_sel.Sum(x => x.Source.Size)))
-                    @if (safe < _sel.Count) { <br /><small class="muted">@Format.Count(_sel.Count - safe) non hanno una copia verificata: si possono copiare o spostare, non cancellare.</small> }</div>
+                    @{
+                        var twin = _sel.Count(x => s.IsAmbiguous(x.Source));
+                        var inside = _sel.Count(x => !s.IsAmbiguous(x.Source) && x.Status == MatchStatus.IdenticalHash && s.OnlyInside(x));
+                        var none = _sel.Count - safe - twin - inside;
+                    }
+                    @if (twin > 0) { <br /><small class="muted">@Format.Count(twin) hanno lo stesso nome di un altro file nella stessa cartella e non so distinguerli: l'app non li tocca.</small> }
+                    @if (inside > 0) { <br /><small class="muted">@Format.Count(inside) hanno la copia solo dentro la cartella che stai controllando: per questi usa Trova doppioni.</small> }
+                    @if (none > 0) { <br /><small class="muted">@Format.Count(none) non hanno una copia verificata: si possono copiare o spostare, non cancellare.</small> }</div>
                     <button class="btn" @onclick="() => _sel.Clear()">Deseleziona</button></div>
             }
             <DeletePanel Result="s" Rows="s.Deletable(false).Where(scope.Contains).ToList()" Filter="@_q" Selected="_sel.Count" />
@@ -114,7 +121,7 @@ else
                             <span class="dot @StatusInfo.Css(x.Status)" title="@StatusInfo.Title(x.Status)"></span>
                             <div class="item-text">
                                 <button class="filelink ellipsis" title="Anteprima" @onclick="() => Preview(rows.IndexOf(x), rows.Count, i => Pair(s, rows[i]))">@x.Source.Name</button>
-                                <small class="muted linkrow"><PathLink Loc="s.Source" File="x.Source" /><span>· @Format.Date(x.Source.Date)</span></small>
+                                <small class="muted linkrow"><PathLink Loc="s.Source" File="x.Source" /><span>· @Format.Date(x.Source.Date)@(x.Source.SamePath ? " · stesso nome di un altro file" : "")</span></small>
                                 @if (x.CopiedTo != null)
                                 {
                                     <small class="match linkrow"><span class="ms">cloud_done</span><PathLink Loc="new Location(s.Destination.Source, string.Empty)" File="new FileEntry { Path = x.CopiedTo }" Text="@("copiato in " + x.CopiedTo)" /></small>
@@ -237,8 +244,8 @@ else
         (string name, byte[] data, string mime) file = what switch
         {
             "csv" => ($"JDriveCompare_{r.Kind}_{stamp}.csv", CsvExport.ToExcelBytes(CsvExport.Build(r)), "text/csv"),
-            "cancellabili" => ($"cancellabili_da_{Slug(((SearchResult)r).Source.Display)}_{stamp}.txt", Txt(((SearchResult)r).Deletable(false).Select(x => x.Source.Path)), "text/plain"),
-            "mancanti" => ($"mancanti_da_{Slug(((SearchResult)r).Source.Display)}_{stamp}.txt", Txt(((SearchResult)r).ToCopy.Select(x => x.Source.Path)), "text/plain"),
+            "cancellabili" => ($"cancellabili_da_{Slug(((SearchResult)r).Source.Display)}_{stamp}.txt", Txt(((SearchResult)r).Deletable(false).Where(x => !x.Source.SamePath).Select(x => x.Source.Path)), "text/plain"),
+            "mancanti" => ($"mancanti_da_{Slug(((SearchResult)r).Source.Display)}_{stamp}.txt", Txt(((SearchResult)r).ToCopy.Where(x => !x.Source.SamePath).Select(x => x.Source.Path)), "text/plain"),
             "soloA" => ($"solo_in_A_{stamp}.txt", Txt(((CompareResult)r).Rows.Where(x => x.Status == CompareStatus.OnlyInA).Select(x => x.Any.Path)), "text/plain"),
             "soloB" => ($"solo_in_B_{stamp}.txt", Txt(((CompareResult)r).Rows.Where(x => x.Status == CompareStatus.OnlyInB).Select(x => x.Any.Path)), "text/plain"),
             _ => DupFile((DuplicatesResult)r, stamp),

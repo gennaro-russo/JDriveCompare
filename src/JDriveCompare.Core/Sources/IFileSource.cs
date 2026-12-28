@@ -61,6 +61,12 @@ public interface IFileDeleter
     Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, Action<FileEntry> confirmed, CancellationToken ct);
 }
 
+/// <summary>Sorgente che sa distinguere i file dall'identificativo, anche quando hanno lo stesso percorso.</summary>
+public interface IByIdSource
+{
+    bool ById { get; }
+}
+
 /// <summary>Sorgente che può scaricare un file intero sul PC.</summary>
 public interface IFileFetcher
 {

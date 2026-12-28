@@ -16,6 +16,8 @@ public sealed class FileEntry
     public DateTimeOffset? PhotoTaken { get; init; }
     /// <summary>Hash noti: tipo minuscolo (md5, quickxor, sha1) → valore esadecimale minuscolo.</summary>
     public Dictionary<string, string> Hashes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Nella stessa cartella c'è un altro file con lo stesso nome (possibile su Google Drive): il percorso non basta a distinguerlo.</summary>
+    public bool SamePath { get; set; }
     /// <summary>Identificativo nel servizio (id OneDrive/Google), serve per scaricare.</summary>
     public string? Id { get; init; }
 

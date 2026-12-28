@@ -24,6 +24,7 @@ public static class SafeDelete
     {
         if (r.Source.Source is not IFileDeleter { CanDelete: true } del) throw new InvalidOperationException("Da questa sorgente l'app non può cancellare.");
         // identici per impronta, più quelli che l'utente ha riconosciuto guardandoli uno a uno
+        bool byId = ById(r.Source.Source);
         var allowed = r.Deletable(false).Concat(r.ConfirmedSame).ToHashSet();
         var kept = new List<(MatchRow, string)>();
         var rows = new List<MatchRow>();
@@ -44,8 +45,9 @@ public static class SafeDelete
         var already = new List<MatchRow>();
         foreach (var x in rows)
         {
-            if (!src.Contains(x.Source.Path)) { already.Add(x); continue; }
-            var why = src[x.Source.Path].Count() != 1 || !Same(src[x.Source.Path].First(), x.Source) ? "nel frattempo è cambiato"
+            if (!IsThere(src, x.Source, byId)) { already.Add(x); continue; }
+            var now = Locate(src, x.Source, byId);
+            var why = now == null || !Same(now, x.Source) ? "nel frattempo è cambiato"
                 : dst[x.Match!.Path].Count() != 1 || !Same(dst[x.Match.Path].First(), x.Match) ? "la copia non c'è più o è cambiata"
                 : null;
             if (why == null) ready.Add(x); else kept.Add((x, why));
@@ -75,7 +77,7 @@ public static class SafeDelete
                 error = (error ?? "non sono riuscito a ricontrollare l'elenco") + ": ripeti l'analisi per sapere quali restano";
                 break;
             }
-            deleted = ready.Where(x => !after.Contains(x.Source.Path)).ToList();
+            deleted = ready.Where(x => !IsThere(after, x.Source, byId)).ToList();
             if (deleted.Count == ready.Count || error != null || i == 2) break;
             await Task.Delay(TimeSpan.FromSeconds(r.Source.Source.IsRemote && r.Source.Source is not PhoneUsbSource ? 6 : 0), CancellationToken.None);
         }
@@ -84,6 +86,18 @@ public static class SafeDelete
         r.Rows.RemoveAll(gone.Contains);
         return new(chosen.Count, deleted, kept) { AlreadyGone = already.Count };
     }
+
+    internal static bool ById(IFileSource s) => s is IByIdSource { ById: true };
+
+    /// <summary>Lo stesso file nell'elenco di adesso. Senza identificativo il percorso deve essere unico.</summary>
+    internal static FileEntry? Locate(ILookup<string, FileEntry> now, FileEntry f, bool byId)
+    {
+        if (byId && !string.IsNullOrEmpty(f.Id)) return now[f.Path].FirstOrDefault(x => x.Id == f.Id);
+        return now[f.Path].Count() == 1 ? now[f.Path].First() : null;
+    }
+
+    internal static bool IsThere(ILookup<string, FileEntry> now, FileEntry f, bool byId) =>
+        byId && !string.IsNullOrEmpty(f.Id) ? now[f.Path].Any(x => x.Id == f.Id) : now.Contains(f.Path);
 
     /// <summary>Stesso file di quando è stato analizzato. In caso di dubbio: no.</summary>
     internal static bool Same(FileEntry now, FileEntry then)

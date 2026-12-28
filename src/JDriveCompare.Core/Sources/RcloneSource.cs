@@ -23,8 +23,13 @@ public sealed record RcloneRemote(string Name, string Type)
 /// Sorgente basata su rclone (Windows). remote = nome del remote configurato (es. "gdrive"),
 /// oppure null per una cartella locale del PC.
 /// </summary>
-public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource
+public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource, IByIdSource
 {
+    // su Google Drive due file possono avere lo stesso nome nella stessa cartella: rclone non li distingue, l'API sì
+    private GoogleDriveSource? Google => Previews as GoogleDriveSource;
+    public bool ById => RemoteType == "drive" && Google != null;
+    private bool UseId(FileEntry f) => ById && f.SamePath && !string.IsNullOrEmpty(f.Id);
+
     /// <summary>API del servizio per le anteprime (facoltativa).</summary>
     public IPreviewSource? Previews { get; init; }
     private string Full(string root, string path) => _remote != null ? Target(PathUtil.Combine(root, path)) : System.IO.Path.GetFullPath(System.IO.Path.Combine(Target(root), path));
@@ -35,7 +40,7 @@ public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFil
     // ---- scaricare e caricare
 
     public Task DownloadAsync(string root, FileEntry file, string localFile, CancellationToken ct) =>
-        _rc.RunAsync(["copyto", Full(root, file.Path), localFile, .. RcloneRunner.NetFlags], ct);
+        UseId(file) ? Google!.DownloadAsync(file, localFile, ct) : _rc.RunAsync(["copyto", Full(root, file.Path), localFile, .. RcloneRunner.NetFlags], ct);
 
     public bool CanStore => _remote != null;
 
@@ -145,10 +150,23 @@ public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFil
         if (!CanDelete) throw new InvalidOperationException("Da questa sorgente l'app non può cancellare.");
         long total = files.Sum(f => f.Size), done = 0;
         int n = 0;
+        // un file con lo stesso percorso di un altro non deve mai passare da rclone: cancellerebbe anche l'altro
+        if (_remote != null && files.Any(f => f.SamePath && !UseId(f))) throw new InvalidOperationException("ci sono file con lo stesso nome nella stessa cartella e non posso distinguerli");
+        foreach (var f in files.Where(UseId))
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(new HashProgress(n, files.Count, done, total, f.Path));
+            try { await Google!.TrashAsync(f.Id!, ct); }
+            catch (DriveApiException ex) { throw ex.Status == 403 && await IsReadOnlyAsync(ct) ? ReadOnlyError() : new InvalidOperationException(ex.Message); }
+            n++;
+            done += f.Size;
+        }
+        files = files.Where(f => !UseId(f)).ToList();
+        int count = files.Count + n;
         foreach (var chunk in files.Chunk(_remote == null ? 1 : 50))
         {
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new HashProgress(n, files.Count, done, total, chunk[0].Path));
+            progress?.Report(new HashProgress(n, count, done, total, chunk[0].Path));
             if (_remote == null)
                 await Task.Run(() => LocalTrash!(System.IO.Path.GetFullPath(System.IO.Path.Combine(Target(root), chunk[0].Path))), ct);
             else
@@ -276,6 +294,9 @@ public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFil
     {
         var res = new Dictionary<FileEntry, string>(ReferenceEqualityComparer.Instance);
         // rclone identifica i file per percorso: i percorsi duplicati (possibili su Google Drive) sono ambigui e restano esclusi
+        var twins = files.GroupBy(f => f.Path).Where(g => g.Count() > 1).SelectMany(g => g).Concat(files.Where(f => f.SamePath)).Where(f => ById && !string.IsNullOrEmpty(f.Id)).Distinct().ToList();
+        if (twins.Count > 0) foreach (var (f, h) in await Google!.ComputeHashesAsync(root, twins, hashType, null, ct)) res[f] = h;
+        files = files.Except(twins).ToList();
         var byPath = files.GroupBy(f => f.Path).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First());
         files = byPath.Values.ToList();
         long total = files.Sum(f => f.Size), done = 0;

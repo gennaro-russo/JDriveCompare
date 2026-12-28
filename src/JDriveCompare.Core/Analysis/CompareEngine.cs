@@ -155,9 +155,9 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
 
         // Percorsi duplicati nella sorgente (possibili su Google Drive): non sono esportabili in modo univoco.
         foreach (var g in A.GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
-            foreach (var x in g) r.AmbiguousSources.Add(x);
+            foreach (var x in g) { x.SamePath = true; r.AmbiguousSources.Add(x); }
         if (r.AmbiguousSources.Count > 0)
-            r.Notes.Add($"{r.AmbiguousSources.Count} file hanno lo stesso percorso di un altro file della sorgente: sono esclusi dalle liste esportate.");
+            r.Notes.Add($"{r.AmbiguousSources.Count} file hanno lo stesso nome di un altro file nella stessa cartella. Nelle liste esportate non compaiono, perché il percorso non basta a distinguerli.");
 
         foreach (var a in A)
         {

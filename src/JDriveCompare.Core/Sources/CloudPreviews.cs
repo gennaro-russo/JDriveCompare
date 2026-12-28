@@ -101,6 +101,33 @@ public sealed partial class OneDriveGraphSource : IPreviewSource, IFileMover, IL
 
 public sealed partial class GoogleDriveSource : IPreviewSource, ILinkSource
 {
+    /// <summary>Sposta nel cestino proprio quel file, anche se un altro ha lo stesso nome.</summary>
+    public async Task TrashAsync(string id, CancellationToken ct)
+    {
+        for (int i = 0; ; i++)
+            try
+            {
+                using var r = await SendAsync(() => new HttpRequestMessage(HttpMethod.Patch, $"{Api}/files/{Uri.EscapeDataString(id)}?fields=id,trashed")
+                    { Content = new StringContent("{\"trashed\":true}", Encoding.UTF8, "application/json") }, ct);
+                return;
+            }
+            catch (DriveApiException ex) when (ex.Status == 404) { return; }
+            // il permesso può essere appena cambiato: si riprova una volta con l'accesso nuovo
+            catch (DriveApiException ex) when (ex.Status == 403 && i == 0) { await Tokens.InvalidateAsync(); }
+    }
+
+    public async Task DownloadAsync(FileEntry file, string localFile, CancellationToken ct)
+    {
+        try
+        {
+            using var r = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, DownloadUrl(file)), ct, HttpCompletionOption.ResponseHeadersRead);
+            await using var s = await r.Content.ReadAsStreamAsync(ct);
+            await using var o = File.Create(localFile);
+            await s.CopyToAsync(o, ct);
+        }
+        catch (HttpRequestException ex) { throw new NetworkException(ex.Message, ex); }
+    }
+
     public async Task<string?> LinkAsync(string root, FileEntry file, bool folder, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(file.Id)) return null;

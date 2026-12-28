@@ -1,7 +1,7 @@
 {
- "version": "1.5.0",
- "build": 9,
- "notes": "Anteprima dei file e percorsi cliccabili. Scegli uno, più file o tutti, e decidi dove metterli: cartella nuova (BCK_AAAAMMGG), cartella esistente o Anno/Mese.",
+ "version": "1.5.1",
+ "build": 10,
+ "notes": "Google Drive: i file con lo stesso nome nella stessa cartella ora si distinguono e si possono cancellare, copiare e spostare uno per uno.",
  "files": [
   {
    "path": "Accessibility.dll",
@@ -20,27 +20,27 @@
   },
   {
    "path": "JDriveCompare.Core.dll",
-   "sha256": "afd4a5549b9714d681be4b6018552de68c9575986dc5cf685d98bbebb703a2b4",
-   "size": 360960
+   "sha256": "b727a816288896d49566d75e3715906e3bef6ff34cb55f70cfa7fbbac6c61da3",
+   "size": 368640
   },
   {
    "path": "JDriveCompare.UI.dll",
-   "sha256": "16f19aecfeda8a6320854af487ab5bb147f3ad711b064450aa99e1565fedf39d",
-   "size": 212480
+   "sha256": "1dc6c54ee3897ae76f284c21c00d5f215a9f5141e7dfaaab82d68e7970bfd78c",
+   "size": 214016
   },
   {
    "path": "JDriveCompare.deps.json",
-   "sha256": "22e2d7e01d08291359c64855dffc90ddf512859188b9cd8bdaa4e8cb1afa0361",
+   "sha256": "73cf8ca80befdd8b5422133d9f7498f8206323fd38857475de5305ef706e189a",
    "size": 61194
   },
   {
    "path": "JDriveCompare.dll",
-   "sha256": "81e19ff34c6fdb8b3f35739e09f43a587e8a57a961de88796ac2f58a213d955a",
+   "sha256": "3527c6b57ab599cebf1aa834159f1f2a04414b78b953544ad8aae95bf31c6c6f",
    "size": 51712
   },
   {
    "path": "JDriveCompare.exe",
-   "sha256": "a070fb46128a366107cfca708805768cc720688838ba2db3e77e7bd39a1f33a0",
+   "sha256": "adc5799ce9537eb97289c1bb043c66ede627f531f788ed64772fa2b4a1e5d9a6",
    "size": 184320
   },
   {
