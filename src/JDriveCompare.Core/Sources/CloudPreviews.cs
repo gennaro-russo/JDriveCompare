@@ -5,15 +5,27 @@ using JDriveCompare.Core.Net;
 
 namespace JDriveCompare.Core.Sources;
 
-public sealed partial class OneDriveGraphSource : IPreviewSource, IFileMover
+public sealed partial class OneDriveGraphSource : IPreviewSource, IFileMover, ILinkSource
 {
+    private string At(string root, FileEntry f) => f.Id is { Length: > 0 } id ? $"items/{Uri.EscapeDataString(ItemId(id))}" : $"root:/{Enc(PathUtil.Combine(root, f.Path))}:";
+
+    public async Task<string?> LinkAsync(string root, FileEntry file, bool folder, CancellationToken ct)
+    {
+        using var r = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Api}/me/drive/{At(root, file)}?$select=webUrl,parentReference"), ct);
+        using var d = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+        if (!folder) return d.RootElement.GetProperty("webUrl").GetString();
+        var parent = d.RootElement.GetProperty("parentReference").GetProperty("id").GetString()!;
+        using var pr = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Api}/me/drive/items/{Uri.EscapeDataString(parent)}?$select=webUrl"), ct);
+        using var pd = JsonDocument.Parse(await pr.Content.ReadAsStringAsync(ct));
+        return pd.RootElement.GetProperty("webUrl").GetString();
+    }
+
     // rclone scrive l'id come «drive#elemento»
     private static string ItemId(string id) => id[(id.LastIndexOf('#') + 1)..];
 
     public async Task<FilePreview?> PreviewAsync(string root, FileEntry file, CancellationToken ct)
     {
-        var at = file.Id is { Length: > 0 } id ? $"items/{Uri.EscapeDataString(ItemId(id))}" : $"root:/{Enc(PathUtil.Combine(root, file.Path))}:";
-        using var resp = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Api}/me/drive/{at}?$select=id,webUrl,image,photo,video&$expand=thumbnails"), ct);
+        using var resp = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Api}/me/drive/{At(root, file)}?$select=id,webUrl,image,photo,video&$expand=thumbnails"), ct);
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
         var e = doc.RootElement;
         byte[]? img = null;
@@ -87,8 +99,18 @@ public sealed partial class OneDriveGraphSource : IPreviewSource, IFileMover
     }
 }
 
-public sealed partial class GoogleDriveSource : IPreviewSource
+public sealed partial class GoogleDriveSource : IPreviewSource, ILinkSource
 {
+    public async Task<string?> LinkAsync(string root, FileEntry file, bool folder, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(file.Id)) return null;
+        using var r = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Api}/files/{Uri.EscapeDataString(file.Id)}?fields=webViewLink,parents"), ct);
+        using var d = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+        if (folder && d.RootElement.TryGetProperty("parents", out var ps) && ps.GetArrayLength() > 0)
+            return "https://drive.google.com/drive/folders/" + Uri.EscapeDataString(ps[0].GetString()!);
+        return d.RootElement.TryGetProperty("webViewLink", out var w) ? w.GetString() : null;
+    }
+
     public async Task<FilePreview?> PreviewAsync(string root, FileEntry file, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(file.Id)) return null;

@@ -99,6 +99,25 @@ public sealed class AppState
     public string PhotoBase(SearchResult r) => YearMonth.Detect(r.Rows.SelectMany(x => x.Similar.Append(x.Match!)).Where(f => f != null)
         .Select(f => new FileEntry { Path = PathUtil.Combine(r.Destination.Root, f.Path) })) ?? "SkyDrive camera roll";
 
+    /// <summary>Avviso breve mostrato in fondo (es. un file che non si apre).</summary>
+    public string? Message { get; private set; }
+    public void ClearMessage() { Message = null; Notify(); }
+
+    /// <summary>Apre nel drive il file o la cartella che lo contiene.</summary>
+    public async Task OpenAsync(Location l, FileEntry f, bool folder)
+    {
+        Message = null;
+        try
+        {
+            var url = l.Source is ILinkSource s ? await Task.Run(() => s.LinkAsync(l.Root, f, folder, default)) : null;
+            if (url != null && (url.StartsWith("https://") || url.StartsWith("mostra:"))) { await _platform.OpenUrlAsync(url); return; }
+            Message = l.Source is PhoneUsbSource ? "I file sul telefono non si possono aprire dal PC con un link." : "Non riesco ad aprire questo percorso: controlla che il drive sia collegato.";
+        }
+        catch (DriveApiException ex) when (ex.Status == 404) { Message = "Il file non c'è più: è stato spostato o cancellato dopo l'analisi."; }
+        catch (Exception ex) { Message = "Non riesco ad aprirlo: " + ex.Message; }
+        Notify();
+    }
+
     public OrganizeOutcome? LastOrganize { get; private set; }
     public string JournalDir => Path.Combine(_data, "riordini");
 

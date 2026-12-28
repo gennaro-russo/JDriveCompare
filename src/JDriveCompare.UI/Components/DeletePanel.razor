@@ -25,13 +25,13 @@
     @if (!_open)
     {
         <button class="btn" @onclick="Ask"><span class="ms">delete</span> @(Confirmed ? "Cancella anche i" : "Cancella") @Format.Count(Rows.Count) @(Confirmed ? "riconosciuti da te" : "file") (@Format.Bytes(Rows.Sum(x => x.Source.Size)))…</button>
-        @if (!Confirmed) {<p class="muted small">Per iniziare con pochi file, scrivi un nome nel filtro qui sotto: il pulsante vale solo per i file filtrati.</p>}
+        @if (!Confirmed && Selected == 0) {<p class="muted small">Per lavorare solo su alcuni file, spuntali nell'elenco qui sotto oppure usa il filtro.</p>}
     }
     else
     {
         <section class="card err-card">
             <h2><span class="ms">warning</span> Cancellare @Format.Count(Rows.Count) file?</h2>
-            <p>Da: <b>@Result.Source.Display</b>@(Filter.Length > 0 ? $" (filtro «{Filter}»)" : "")<br />Restano le copie in: <b>@Result.Destination.Display</b></p>
+            <p>Da: <b>@Result.Source.Display</b>@(Selected > 0 ? " (solo quelli scelti da te)" : Filter.Length > 0 ? $" (filtro «{Filter}»)" : "")<br />Restano le copie in: <b>@Result.Destination.Display</b></p>
             <p><b>@del.TrashNote</b></p>
             @if (Confirmed)
             {
@@ -52,6 +52,8 @@
     [Parameter, EditorRequired] public SearchResult Result { get; set; } = null!;
     [Parameter, EditorRequired] public List<MatchRow> Rows { get; set; } = [];
     [Parameter] public string Filter { get; set; } = "";
+    /// <summary>Quanti file ha spuntato l'utente (0 = vale il filtro).</summary>
+    [Parameter] public int Selected { get; set; }
     /// <summary>File riconosciuti dall'utente, non identici.</summary>
     [Parameter] public bool Confirmed { get; set; }
     private bool _open, _blocked;
@@ -67,5 +69,5 @@
 
     // se cambia il filtro cambia anche cosa si cancella: la conferma ricomincia
     private string? _seen;
-    protected override void OnParametersSet() { if (_seen != Filter) { _open = false; _seen = Filter; } }
+    protected override void OnParametersSet() { var k = Filter + "|" + Selected; if (_seen != k) { _open = false; _seen = k; } }
 }

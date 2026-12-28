@@ -23,7 +23,7 @@ public sealed record RcloneRemote(string Name, string Type)
 /// Sorgente basata su rclone (Windows). remote = nome del remote configurato (es. "gdrive"),
 /// oppure null per una cartella locale del PC.
 /// </summary>
-public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource
+public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource
 {
     /// <summary>API del servizio per le anteprime (facoltativa).</summary>
     public IPreviewSource? Previews { get; init; }
@@ -116,11 +116,18 @@ public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFil
             try { p = await Previews.PreviewAsync(root, file, ct); }
             catch (Exception ex) when (ex is DriveApiException or InvalidOperationException or JsonException or HttpRequestException) { }
         if (p?.Image != null) return p;
-        // niente miniatura dal servizio: si legge la foto, se il formato si può mostrare e non è enorme
-        var mime = file.Extension switch { "jpg" or "jpeg" => "image/jpeg", "png" => "image/png", "webp" => "image/webp", "gif" => "image/gif", "bmp" => "image/bmp", _ => null };
-        if (mime == null || file.Size > 30_000_000) return p;
+        // niente miniatura dal servizio: si legge il file, se il formato si può mostrare e non è enorme
+        var mime = TextPreview.ImageMime(file);
+        if (mime == null && !TextPreview.IsText(file)) return p;
         var bytes = await _rc.RunBytesAsync(["cat", Full(root, file.Path)], ct);
-        return (p ?? new FilePreview(null)) with { Image = bytes, Mime = mime };
+        p ??= new FilePreview(null);
+        return mime != null ? p with { Image = bytes, Mime = mime } : p with { Text = TextPreview.Read(bytes) };
+    }
+
+    public async Task<string?> LinkAsync(string root, FileEntry file, bool folder, CancellationToken ct)
+    {
+        if (_remote == null) return "mostra:" + Full(root, file.Path);
+        return Previews is ILinkSource l ? await l.LinkAsync(root, file, folder, ct) : null;
     }
 
     /// <summary>Sposta un file locale nel Cestino di Windows (fornito dall'app Windows).</summary>

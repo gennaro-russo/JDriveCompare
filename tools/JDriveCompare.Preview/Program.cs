@@ -85,14 +85,15 @@ sealed class PreviewPlatform(string kind) : IPlatform
     public IUpdateChecker? Updates => null;
     public Task<IReadOnlyList<SourceOption>> GetSourcesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<SourceOption>>(_sources);
     public Task<string> SaveFileAsync(string fileName, byte[] content, string mime) => Task.FromResult($"Salvato in Documenti\\JDriveCompare\\{fileName}");
-    public Task OpenUrlAsync(string url) => Task.CompletedTask;
+    public Task OpenUrlAsync(string url) { Console.WriteLine("APERTO " + url); return Task.CompletedTask; }
     public Task InstallUpdateAsync(UpdateManifest manifest, IProgress<double> progress, CancellationToken ct) => Task.CompletedTask;
     public Task<string> RcloneStatusAsync(CancellationToken ct) => Task.FromResult("rclone v1.71.2 — percorso: C:\\rclone\\rclone.exe");
     public void SettingsChanged() { }
 }
 
-sealed class MemSource(string id, string name, string hash) : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource
+sealed class MemSource(string id, string name, string hash) : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource
 {
+    public Task<string?> LinkAsync(string root, FileEntry f, bool folder, CancellationToken ct) => id == "gdrive" ? Task.FromResult<string?>("https://example.com/" + folder) : throw new DriveApiException(404, "x");
     private bool _ro = id == "gdrive";
     public async Task<bool> IsReadOnlyAsync(CancellationToken ct) { await Task.Delay(100, ct); return _ro; }
     public async Task GrantWriteAsync(CancellationToken ct) { await Task.Delay(700, ct); _ro = false; }

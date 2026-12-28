@@ -27,8 +27,22 @@ public interface IPhoneConnector
 /// Telefono collegato con il cavo in modalità «Trasferimento file». I file vengono letti in streaming:
 /// niente copie sul PC. Il telefono si apre in scrittura solo per una cancellazione confermata.
 /// </summary>
-public sealed class PhoneUsbSource(IPhoneConnector phone) : IFileSource, IFileDeleter
+public sealed class PhoneUsbSource(IPhoneConnector phone) : IFileSource, IFileDeleter, IPreviewSource
 {
+    public async Task<FilePreview?> PreviewAsync(string root, FileEntry file, CancellationToken ct)
+    {
+        var mime = TextPreview.ImageMime(file);
+        if (mime == null) return null;
+        using var ms = new MemoryStream();
+        await UseAsync(s =>
+        {
+            using var st = s.Open(new PhoneFile(PathUtil.Combine(root, file.Path), file.Size, file.ModTime, file.Id ?? ""));
+            st.CopyTo(ms);
+            return true;
+        }, ct);
+        return new FilePreview(ms.ToArray(), mime);
+    }
+
     public bool CanDelete => true;
     public bool IsPermanent => true;
     public string TrashNote => "Dal telefono la cancellazione è DEFINITIVA: non c'è un cestino. Resta la copia verificata.";

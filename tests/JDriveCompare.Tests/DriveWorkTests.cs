@@ -55,7 +55,7 @@ public class DriveWorkTests
     }
 
     private Task<TransferOutcome> Move(SearchResult r, bool move, bool unreviewed = false, CancellationToken ct = default) =>
-        DriveTransfer.RunAsync(r, r.Transferable(unreviewed).ToList(), new TransferOptions { Move = move, PhotoBase = "Rullino", OtherBase = "Da G" }, _t + "/tmp", _t + "/log", null, null, null, ct);
+        DriveTransfer.RunAsync(r, r.Transferable(unreviewed).ToList(), new TransferOptions { Move = move, Target = new TargetChoice { Mode = TargetMode.YearMonth, PhotoBase = "Rullino", Other = "Da G" } }, _t + "/tmp", _t + "/log", null, null, null, ct);
 
     private static (FakeDrive G, FakeDrive O) Two()
     {
@@ -283,6 +283,63 @@ public class DriveWorkTests
         Assert.Single(auth);
         var v = (await new OneDriveGraphSource(http, new Tok()).PreviewAsync("", f, default))!;
         Assert.Equal((61.0, 1080), (v.Duration!.Value.TotalSeconds, v.Height)); Assert.Contains("cdn.example-/t", auth);
+    }
+
+    [Theory]
+    [InlineData(true, "Backup/BCK_20261228/Foto/IMG_20240602_093000.jpg")] [InlineData(false, "Backup/BCK_20261228/IMG_20240602_093000.jpg")]
+    public async Task Transfer_ChosenFiles_ToNewFolder(bool keep, string expected)
+    {
+        var (g, o) = Two();
+        var r = await Search(g, o);
+        var t = new TargetChoice { Parent = "Backup", Name = "BCK_20261228", KeepFolders = keep };
+        // scelto a mano un file già identico: di norma non si ricopia, su richiesta sì
+        var rows = r.Rows.Where(x => x.Source.Path.Contains("20240602")).ToList();
+        Task<TransferOutcome> Run(bool even, bool move) => DriveTransfer.RunAsync(r, rows, new TransferOptions { Target = t, EvenIfPresent = even, Move = move }, _t + "/tmp", _t + "/log", null, null, null, default);
+        Assert.Equal((0, 1), (await Run(false, false)) is var a ? (a.Copied, a.AlreadyThere) : default);
+        Assert.Equal(2, o.F.Count);
+        Assert.Equal((1, 1), (await Run(true, true)) is var b ? (b.Copied, b.Removed) : default);
+        Assert.Contains(expected, o.F.Keys);
+        Assert.Equal((3, 3), (g.F.Count, o.F.Count)); // gli altri non scelti restano
+        t.Name = "a/b";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(true, true));
+    }
+
+    [Fact]
+    public async Task Organize_ToOneFolder_OnlyChosen_AndUndo()
+    {
+        var o = Messy();
+        var files = await PhotoOrganizer.ListAsync(o, null, null, default);
+        var t = new TargetChoice { Name = "BCK_20261228", KeepFolders = false };
+        var p = PhotoOrganizer.Plan(files, "SkyDrive camera roll", new HashSet<string> { "Immagini/Camera", "Immagini/Camera/copia", "Immagini/DCIM" }, false, t);
+        Assert.Equal((4, "BCK_20261228"), (p.Moves.Count, p.Base)); // anche senza data; stesso nome → (2)
+        Assert.Contains(p.Moves, m => m.To == "BCK_20261228/IMG_20240602_093000 (2).jpg");
+        p.Moves.RemoveAll(m => !m.File.Path.Contains("DSC"));
+        var r = await PhotoOrganizer.RunAsync(o, p, _t + "/j", null, null, null, default);
+        Assert.Equal((2, true), (r.Moved, o.F.ContainsKey("BCK_20261228/DSC2.jpg")));
+        Assert.Equal(2, (await PhotoOrganizer.UndoAsync(o, r.Journal!, null, null, null, default)).Moved);
+    }
+
+    [Fact]
+    public async Task Links_OpenFileOrFolder()
+    {
+        var urls = new List<string>();
+        var http = new HttpClient(new StubHandler(r =>
+        {
+            var u = Uri.UnescapeDataString(r.RequestUri!.PathAndQuery); urls.Add(u);
+            return Task.FromResult(StubHandler.Json(u.Contains("/drive/v3/") ? """{"webViewLink":"https://drive.google.com/file/d/1/view","parents":["P1"]}"""
+                : u.Contains("items/PAR") ? """{"webUrl":"https://onedrive.live.com/cartella"}""" : """{"webUrl":"https://onedrive.live.com/file","parentReference":{"id":"PAR"} }"""));
+        }));
+        var f = new FileEntry { Path = "b/a.jpg", Size = 1, Id = "d#1" };
+        var g = new GoogleDriveSource(http, new Tok()); var o = new OneDriveGraphSource(http, new Tok());
+        Assert.Equal("https://drive.google.com/drive/folders/P1", await g.LinkAsync("", f, true, default));
+        Assert.Equal("https://drive.google.com/file/d/1/view", await g.LinkAsync("", f, false, default));
+        Assert.Equal("https://onedrive.live.com/cartella", await o.LinkAsync("", f, true, default));
+        Assert.Equal("https://onedrive.live.com/file", await o.LinkAsync("x", new FileEntry { Path = "b/a.jpg" }, false, default));
+        Assert.Contains(urls, u => u.Contains("root:/x/b/a.jpg:")); // senza id si va per percorso
+        Directory.CreateDirectory(_t + "/l"); File.WriteAllText(_t + "/l/n.txt", "prova è");
+        var l = new RcloneSource(new RcloneRunner("rclone"), null);
+        Assert.Equal("mostra:" + Path.GetFullPath(_t + "/l/n.txt"), await l.LinkAsync(_t + "/l", new FileEntry { Path = "n.txt" }, true, default));
+        if (File.Exists("/usr/local/bin/rclone")) Assert.Equal("prova è", (await l.PreviewAsync(_t + "/l", new FileEntry { Path = "n.txt", Size = 8 }, default))!.Text);
     }
 
     /// <summary>Con il vero rclone, su cartelle di prova.</summary>

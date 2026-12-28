@@ -1,0 +1,58 @@
+@* Dove mettere i file: cartella nuova, cartella che c'è già, oppure anno e mese *@
+<div class="field"><label>Dove metterli su @Source.DisplayName</label>
+    <div class="segmented">
+        <button class="@On(TargetMode.NewFolder)" @onclick="() => Mode(TargetMode.NewFolder)"><span class="ms">create_new_folder</span> Nuova</button>
+        <button class="@On(TargetMode.ExistingFolder)" @onclick="() => Mode(TargetMode.ExistingFolder)"><span class="ms">folder_open</span> Esistente</button>
+        <button class="@On(TargetMode.YearMonth)" @onclick="() => Mode(TargetMode.YearMonth)"><span class="ms">calendar_month</span> Anno/Mese</button>
+    </div>
+</div>
+@switch (T.Mode)
+{
+    case TargetMode.NewFolder:
+        <div class="field"><label>Nome della cartella</label><input value="@T.Name" @oninput="e => Set(() => T.Name = (string?)e.Value ?? string.Empty)" /></div>
+        <div class="field"><label>Creala dentro</label>
+            <div class="loc"><input class="path" placeholder="vuoto = tutto il drive" value="@T.Parent" @onchange="e => Set(() => T.Parent = PathUtil.Normalize((string?)e.Value))" />
+                <button class="btn icon" title="Sfoglia" @onclick="() => _browse = 1"><span class="ms">folder_open</span></button></div></div>
+        break;
+    case TargetMode.ExistingFolder:
+        <div class="field"><label>Cartella</label>
+            <div class="loc"><input class="path" value="@T.Existing" @onchange="e => Set(() => T.Existing = PathUtil.Normalize((string?)e.Value))" />
+                <button class="btn icon" title="Sfoglia" @onclick="() => _browse = 2"><span class="ms">folder_open</span></button></div></div>
+        break;
+    default:
+        <div class="field"><label>Cartella delle foto</label>
+            <div class="loc"><input class="path" value="@T.PhotoBase" @onchange="e => Set(() => T.PhotoBase = PathUtil.Normalize((string?)e.Value))" />
+                <button class="btn icon" title="Sfoglia" @onclick="() => _browse = 3"><span class="ms">folder_open</span></button></div>
+            <small class="muted">Esempio: @(YearMonth.Folder(T.PhotoBase, new DateTime(2024, 6, 1)))/IMG_1234.jpg</small></div>
+        @if (ShowOther)
+        {
+            <div class="field"><label>Cartella per i file senza data certa</label><input value="@T.Other" @oninput="e => Set(() => T.Other = (string?)e.Value ?? string.Empty)" /></div>
+        }
+        break;
+}
+@if (T.Mode != TargetMode.YearMonth)
+{
+    <label class="toggle"><input type="checkbox" checked="@T.KeepFolders" @onchange="e => Set(() => T.KeepFolders = (bool)e.Value!)" />
+        <span><b>Mantieni le sottocartelle</b><br /><small class="muted">Altrimenti tutti i file finiscono insieme in @(T.Folder.Length > 0 ? T.Folder : "questa cartella").</small></span></label>
+}
+@if (T.Problem() is { } bad) { <p class="err">@bad</p> }
+@if (_browse > 0)
+{
+    <FolderBrowser Source="Source" StartPath="@(_browse == 1 ? T.Parent : _browse == 2 ? T.Existing : T.PhotoBase)" OnPicked="Picked" OnClose="() => _browse = 0" />
+}
+@code {
+    [Parameter, EditorRequired] public TargetChoice T { get; set; } = null!;
+    [Parameter, EditorRequired] public IFileSource Source { get; set; } = null!;
+    [Parameter] public bool ShowOther { get; set; } = true;
+    [Parameter] public EventCallback Changed { get; set; }
+    private int _browse;
+    private string On(TargetMode m) => T.Mode == m ? "on" : "";
+    private Task Mode(TargetMode m) => Set(() => T.Mode = m);
+    private Task Set(Action a) { a(); return Changed.InvokeAsync(); }
+    private Task Picked(string p)
+    {
+        var w = _browse;
+        _browse = 0;
+        return Set(() => { if (w == 1) T.Parent = p; else if (w == 2) T.Existing = p; else T.PhotoBase = p; });
+    }
+}

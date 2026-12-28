@@ -155,6 +155,8 @@ public sealed class SearchResult : AnalysisResult
     public IEnumerable<MatchRow> ToCopy => Rows.Where(r => r.Status is MatchStatus.Missing or MatchStatus.ContentDifferent
         && r.CopiedTo == null && r.Verdict != Verdict.Same);
 
+    /// <summary>Si può copiare se l'utente lo sceglie di persona, qualunque sia l'esito del confronto.</summary>
+    public bool CanTransfer(MatchRow r) => Usable(r);
     private bool Usable(MatchRow r) => r.Source.Size > 0 && r.CopiedTo == null && !AmbiguousSources.Contains(r.Source);
 
     /// <summary>File con un possibile gemello, ancora da guardare uno a uno.</summary>

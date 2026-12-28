@@ -26,6 +26,10 @@
             }
             @Body
         </main>
+        @if (State.Message is { } msg)
+        {
+            <div class="toast"><span>@msg</span><button class="btn icon flat" title="Chiudi" @onclick="State.ClearMessage"><span class="ms">close</span></button></div>
+        }
         <nav class="bottomnav"><NavItems /></nav>
     </div>
 </div>

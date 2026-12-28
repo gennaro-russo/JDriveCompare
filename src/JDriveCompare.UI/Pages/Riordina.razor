@@ -15,7 +15,7 @@
 }
 else
 {
-    <p class="muted">Porta foto e video sparsi nelle cartelle dentro Anno/Mese. Niente viene cancellato o sovrascritto, e puoi rimettere tutto com'era.</p>
+    <p class="muted">Porta foto e video sparsi dentro Anno/Mese, o in una cartella che scegli tu. Niente viene cancellato o sovrascritto, e puoi rimettere tutto com'era.</p>
     @if (State.Error != null) { <p class="note err"><span class="ms">error</span> @State.Error</p> }
     @if (State.LastOrganize is { } o)
     {
@@ -40,8 +40,7 @@ else
     else if (_plan == null)
     {
         <section class="card">
-            <div class="field"><label>Cartella di destinazione</label><input @bind="_base" @bind:after="Refresh" />
-                <small class="muted">Le foto vanno in <b>@(YearMonth.Folder(_base, new DateTime(2024, 6, 1)))</b>, come quelle che ci sono già.</small></div>
+            <TargetPicker T="_t" Source="_src!" ShowOther="false" Changed="Refresh" />
         </section>
         <section class="card">
             <h2><span class="ms">folder</span> Quali cartelle svuotare?</h2>
@@ -61,28 +60,33 @@ else
                     </label>
                 }
             </div>
+            @if (_t.Mode == TargetMode.YearMonth)
+            {
             <label class="toggle"><input type="checkbox" @bind="_unsure" />
                 <span><b>Anche i file senza data di scatto</b><br /><small class="muted">Per questi c'è solo la data del file, che può essere quella di una copia: finirebbero nel mese sbagliato.</small></span></label>
-            <button class="btn primary" disabled="@(_sel.Count == 0)" @onclick="MakePlan"><span class="ms">preview</span> Mostra cosa si sposta</button>
+            }
+            <button class="btn primary" disabled="@(_sel.Count == 0 || _t.Problem() != null)" @onclick="MakePlan"><span class="ms">preview</span> Mostra cosa si sposta</button>
         </section>
     }
     else
     {
         <section class="card">
-            <h2><span class="ms">preview</span> @Format.Count(_plan.Moves.Count) file da spostare (@Format.Bytes(_plan.Moves.Sum(m => m.File.Size)))</h2>
-            @if (_plan.Renamed > 0) { <p>@Format.Count(_plan.Renamed) prendono «(2)» nel nome, perché nel mese c'è già un file diverso con lo stesso nome.</p> }
+            <h2><span class="ms">preview</span> @Format.Count(_pick.Count) file da spostare (@Format.Bytes(_pick.Sum(m => m.File.Size)))</h2>
+            <p>Vanno in <b>@_plan.Base</b>@(_t.Mode == TargetMode.YearMonth ? ", divisi per anno e mese" : "").</p>
+            @if (_plan.Renamed > 0) { <p>@Format.Count(_plan.Renamed) prendono «(2)» nel nome, perché nella cartella c'è già un file diverso con lo stesso nome.</p> }
             @if (_plan.Identical.Count > 0) { <p>@Format.Count(_plan.Identical.Count) sono già identici nella cartella giusta: restano dove sono. Per toglierli usa <a href="analisi/doppioni">Trova doppioni</a>.</p> }
             @if (_plan.Unsure.Count > 0) { <p>@Format.Count(_plan.Unsure.Count) senza data di scatto: @(_unsure ? "usano la data del file." : "restano dove sono.")</p> }
-            <div class="chips">@foreach (var g in _plan.Moves.GroupBy(m => PathUtil.Parent(m.To)[(_plan.Base.Length > 0 ? _plan.Base.Length + 1 : 0)..][..4]).OrderBy(g => g.Key)) { <span class="chip">@g.Key: @Format.Count(g.Count())</span> }</div>
+            @if (_t.Mode == TargetMode.YearMonth) {<div class="chips">@foreach (var g in _pick.GroupBy(m => PathUtil.Parent(m.To)[(_plan.Base.Length > 0 ? _plan.Base.Length + 1 : 0)..][..4]).OrderBy(g => g.Key)) { <span class="chip">@g.Key: @Format.Count(g.Count())</span> }</div>}
+            <label class="pick-all"><input type="checkbox" checked="@(_pick.Count == _plan.Moves.Count)" @onchange="e => { _pick.Clear(); if ((bool)e.Value!) _pick.UnionWith(_plan.Moves); }" /><span>Scegli tutti i @Format.Count(_plan.Moves.Count) file</span></label>
             <div class="list" style="margin-top:12px">
-                <Virtualize Items="_plan.Moves" Context="m" ItemSize="62">
-                    <div class="item"><div class="item-text"><small class="muted ellipsis">@m.File.Path</small><small class="ellipsis match"><span class="ms">subdirectory_arrow_right</span>@m.To</small></div></div>
+                <Virtualize Items="_plan.Moves" Context="m" ItemSize="80">
+                    <div class="item"><div class="item-main"><input type="checkbox" class="pickbox" title="Scegli" checked="@_pick.Contains(m)" @onchange="e => { if ((bool)e.Value!) _pick.Add(m); else _pick.Remove(m); }" /><div class="item-text"><button class="filelink small ellipsis" title="Anteprima" @onclick="() => _view = _plan.Moves.IndexOf(m)">@m.File.Name</button><small class="muted linkrow"><PathLink Loc="Root" File="m.File" /></small><small class="ellipsis match"><span class="ms">subdirectory_arrow_right</span>@m.To</small></div></div></div>
                 </Virtualize>
             </div>
             <p class="muted small">Le cartelle svuotate restano, vuote.</p>
             <div class="row gap wrap">
                 <button class="btn" @onclick="() => _plan = null"><span class="ms">arrow_back</span> Cambia scelta</button>
-                <button class="btn primary" disabled="@(_plan.Moves.Count == 0 || State.IsBusy)" @onclick="Go"><span class="ms">drive_file_move</span> Sposta @Format.Count(_plan.Moves.Count) file</button>
+                <button class="btn primary" disabled="@(_pick.Count == 0 || State.IsBusy)" @onclick="Go"><span class="ms">drive_file_move</span> Sposta @Format.Count(_pick.Count) file</button>
             </div>
         </section>
     }
@@ -107,13 +111,22 @@ else
     }
 }
 
+@if (_view is { } v && _plan != null)
+{
+    <PreviewModal Index="v" Count="_plan.Moves.Count" At="i => [(Root, _plan.Moves[i].File)]" OnClose="() => _view = null" />
+}
+
 @code {
+    private int? _view;
+    private Location Root => new(_src!, "");
     private IFileSource? _src;
     private List<FileEntry>? _files;
     private List<MediaFolder> _folders = [];
     private readonly HashSet<string> _sel = new(StringComparer.OrdinalIgnoreCase);
     private OrganizePlan? _plan;
-    private string _base = "", _q = "";
+    private TargetChoice _t = new();
+    private HashSet<MoveOp> _pick = [];
+    private string _q = "";
     private bool _unsure, _loading;
     private string? _err, _undo;
     private List<(string File, OrganizeJournal J)> _journals = [];
@@ -140,7 +153,7 @@ else
             if (await Source() is { } s)
             {
                 _files = await State.ListAsync(s);
-                _base = YearMonth.Detect(_files) ?? "Immagini/Rullino";
+                _t = new TargetChoice { Mode = TargetMode.YearMonth, PhotoBase = YearMonth.Detect(_files) ?? "Immagini/Rullino" };
                 Refresh();
                 _sel.Clear();
                 foreach (var f in _folders.Where(f => f.Suggested)) _sel.Add(f.Path);
@@ -152,18 +165,22 @@ else
 
     private void Refresh()
     {
-        _base = PathUtil.Normalize(_base);
-        _folders = PhotoOrganizer.Folders(_files!, _base);
+        _folders = PhotoOrganizer.Folders(_files!, _t.PhotoBase);
         _sel.IntersectWith(_folders.Select(f => f.Path));
     }
 
     private void Toggle(string p, bool on) { if (on) _sel.Add(p); else _sel.Remove(p); }
     private void All(bool on) { foreach (var f in Visible.ToList()) Toggle(f.Path, on); }
-    private void MakePlan() => _plan = PhotoOrganizer.Plan(_files!, _base, _sel, _unsure);
+    private void MakePlan()
+    {
+        _plan = PhotoOrganizer.Plan(_files!, _t.PhotoBase, _sel, _unsure, _t);
+        _pick = _plan.Moves.ToHashSet();
+    }
 
     private async Task Go()
     {
         var p = _plan!;
+        p.Moves.RemoveAll(m => !_pick.Contains(m));
         await State.OrganizeAsync(_src!, p, null);
         Done();
     }

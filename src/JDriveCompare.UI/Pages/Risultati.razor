@@ -85,31 +85,43 @@ else
                     <p class="muted">@StatusInfo.Help(_filterS.Value)</p>
                 }
             </section>
-            <DeletePanel Result="s" Rows="s.Deletable(false).Where(x => Match(x.Source.Path, x.Match?.Path)).ToList()" Filter="@_q" />
-            @if (s.ConfirmedSame.Any())
+            _sel.IntersectWith(s.Rows);
+            var scope = _sel.Count > 0 ? _sel : s.Rows.Where(x => Match(x.Source.Path, x.Match?.Path)).ToHashSet();
+            @if (_sel.Count > 0)
             {
-                <DeletePanel Result="s" Rows="s.ConfirmedSame.Where(x => Match(x.Source.Path, x.Match?.Path)).ToList()" Filter="@_q" Confirmed="true" />
+                var safe = s.Deletable(false).Concat(s.ConfirmedSame).Count(_sel.Contains);
+                <div class="note sel"><span class="ms">check_box</span><div class="grow"><b>@Format.Count(_sel.Count) file scelti</b> (@Format.Bytes(_sel.Sum(x => x.Source.Size)))
+                    @if (safe < _sel.Count) { <br /><small class="muted">@Format.Count(_sel.Count - safe) non hanno una copia verificata: si possono copiare o spostare, non cancellare.</small> }</div>
+                    <button class="btn" @onclick="() => _sel.Clear()">Deseleziona</button></div>
             }
-            <TransferPanel Result="s" Rows="s.Rows.Where(x => Match(x.Source.Path, x.Match?.Path)).ToList()" Filter="@_q" />
+            <DeletePanel Result="s" Rows="s.Deletable(false).Where(scope.Contains).ToList()" Filter="@_q" Selected="_sel.Count" />
+            @if (s.ConfirmedSame.Any(scope.Contains))
+            {
+                <DeletePanel Result="s" Rows="s.ConfirmedSame.Where(scope.Contains).ToList()" Filter="@_q" Selected="_sel.Count" Confirmed="true" />
+            }
+            <TransferPanel Result="s" Rows="scope.ToList()" Filter="@_q" Explicit="@(_sel.Count > 0)" />
             <Toolbar @bind-Query="_q" OnExport="Export" Extra='[("Cancellabili (.txt)", "cancellabili"), ("Mancanti (.txt)", "mancanti")]' />
             var rows = s.Rows.Where(x => (_filterS == null || x.Status == _filterS) && Match(x.Source.Path, x.Match?.Path))
                 .OrderBy(x => x.Status).ThenByDescending(x => x.Source.Size).ToList();
-            <p class="muted">@Format.Count(rows.Count) file</p>
+            bool all = rows.Count > 0 && rows.All(_sel.Contains);
+            <label class="pick-all"><input type="checkbox" checked="@all" @onchange="e => { if ((bool)e.Value!) _sel.UnionWith(rows); else _sel.ExceptWith(rows); }" />
+                <span>Scegli tutti i @Format.Count(rows.Count) file@(_filterS != null || _q.Length > 0 ? " filtrati" : "")</span></label>
             <div class="list">
                 <Virtualize Items="rows" Context="x" ItemSize="74">
                     <div class="item">
                         <div class="item-main">
+                            <input type="checkbox" class="pickbox" title="Scegli" checked="@_sel.Contains(x)" @onchange="e => { if ((bool)e.Value!) _sel.Add(x); else _sel.Remove(x); }" />
                             <span class="dot @StatusInfo.Css(x.Status)" title="@StatusInfo.Title(x.Status)"></span>
                             <div class="item-text">
-                                <b class="ellipsis">@x.Source.Name</b>
-                                <small class="muted ellipsis">@Folder(x.Source.Path) · @Format.Date(x.Source.Date)</small>
+                                <button class="filelink ellipsis" title="Anteprima" @onclick="() => Preview(rows.IndexOf(x), rows.Count, i => Pair(s, rows[i]))">@x.Source.Name</button>
+                                <small class="muted linkrow"><PathLink Loc="s.Source" File="x.Source" /><span>· @Format.Date(x.Source.Date)</span></small>
                                 @if (x.CopiedTo != null)
                                 {
-                                    <small class="ellipsis match"><span class="ms">cloud_done</span>copiato in @x.CopiedTo</small>
+                                    <small class="match linkrow"><span class="ms">cloud_done</span><PathLink Loc="new Location(s.Destination.Source, string.Empty)" File="new FileEntry { Path = x.CopiedTo }" Text="@("copiato in " + x.CopiedTo)" /></small>
                                 }
                                 else if (x.Match != null)
                                 {
-                                    <small class="ellipsis match"><span class="ms">subdirectory_arrow_right</span>@x.Match.Path</small>
+                                    <small class="match linkrow"><span class="ms">subdirectory_arrow_right</span><PathLink Loc="s.Destination" File="x.Match" Text="@x.Match.Path" /></small>
                                 }
                             </div>
                             <span class="size">@Format.Bytes(x.Source.Size)</span>
@@ -141,8 +153,8 @@ else
                         <div class="item-main">
                             <span class="dot @CompareResult.StatusCss(x.Status)" title="@CompareResult.StatusTitle(x.Status)"></span>
                             <div class="item-text">
-                                <b class="ellipsis">@x.Any.Name</b>
-                                <small class="muted ellipsis">@Folder(x.Any.Path) · @CompareResult.StatusTitle(x.Status)</small>
+                                <button class="filelink ellipsis" title="Anteprima" @onclick="() => Preview(crow.IndexOf(x), crow.Count, i => Pair(c, crow[i]))">@x.Any.Name</button>
+                                <small class="muted linkrow"><PathLink Loc="@(x.A != null ? c.A : c.B)" File="x.Any" /><span>· @CompareResult.StatusTitle(x.Status)</span></small>
                             </div>
                             <span class="size">@Format.Bytes(x.Any.Size)</span>
                         </div>
@@ -168,11 +180,12 @@ else
                         <div class="group-head"><b>@Format.Bytes(g.Files[0].Size)</b> × @g.Files.Count <span class="muted">· @g.Criterion</span></div>
                         @for (int i = 0; i < g.Files.Count; i++)
                         {
-                            var f = g.Files[i];
+                            var (f, n) = (g.Files[i], i);
                             <div class="group-file @(i == 0 ? "keep" : "")">
                                 <span class="ms">@(i == 0 ? "bookmark" : "content_copy")</span>
-                                <span class="ellipsis">@f.Path</span>
+                                <PathLink Loc="d.Folder" File="f" Text="@f.Path" />
                                 <small class="muted">@Format.Date(f.ModTime)</small>
+                                <button class="btn icon flat" title="Anteprima" @onclick="() => Preview(n, g.Files.Count, k => [(d.Folder, g.Files[k])])"><span class="ms">visibility</span></button>
                             </div>
                         }
                     </div>
@@ -182,11 +195,28 @@ else
     }
 }
 
+@if (_view is { } v)
+{
+    <PreviewModal Index="v.Index" Count="v.Count" At="v.At" OnClose="() => _view = null" />
+}
+
 @code {
+    private (int Index, int Count, Func<int, List<(Location, FileEntry)>> At)? _view;
+    private void Preview(int index, int count, Func<int, List<(Location, FileEntry)>> at) => _view = (Math.Max(0, index), count, at);
+    private static List<(Location, FileEntry)> Pair(SearchResult s, MatchRow x) => x.Match != null ? [(s.Source, x.Source), (s.Destination, x.Match)] : [(s.Source, x.Source)];
+    private static List<(Location, FileEntry)> Pair(CompareResult c, CompareRow x)
+    {
+        var l = new List<(Location, FileEntry)>();
+        if (x.A != null) l.Add((c.A, x.A));
+        if (x.B != null) l.Add((c.B, x.B));
+        return l;
+    }
+
     protected override void OnInitialized() => State.Changed += OnChanged;
     private void OnChanged() => InvokeAsync(StateHasChanged);
     public void Dispose() => State.Changed -= OnChanged;
 
+    private readonly HashSet<MatchRow> _sel = [];
     private MatchStatus? _filterS;
     private CompareStatus? _filterC;
     private string _q = "";
@@ -199,7 +229,6 @@ else
         || a.Contains(_q, StringComparison.CurrentCultureIgnoreCase)
         || (b?.Contains(_q, StringComparison.CurrentCultureIgnoreCase) ?? false);
 
-    private static string Folder(string p) { var f = PathUtil.Parent(p); return f.Length == 0 ? "/" : f; }
 
     private async Task Export(string what)
     {

@@ -1,0 +1,52 @@
+@implements IDisposable
+<div class="side card">
+    <b>@(Title ?? Loc.Source.DisplayName)</b>
+    <div class="shot">
+        @if (_p?.Image != null)
+        {
+            <img src="data:@_p.Mime;base64,@Convert.ToBase64String(_p.Image)" alt="@File.Name" />
+        }
+        else if (_p?.Text != null) { <pre>@_p.Text</pre> }
+        else if (_loading) { <span class="spinner"></span> }
+        else { <span class="muted">Anteprima non disponibile</span> }
+        @if (MediaTypes.Video.Contains(File.Extension)) { <span class="badge"><span class="ms">movie</span> @(_p?.Duration is { } d ? d.ToString(d.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss") : "Video")</span> }
+    </div>
+    <b class="name">@File.Name</b>
+    <PathLink Loc="Loc" File="File" Css="small wrapped" />
+    <p>@Format.Bytes(File.Size)@(Other != null && Other.Size != File.Size ? (File.Size > Other.Size ? " (più grande)" : " (più piccolo)") : "")@(_p?.Width != null ? $" · {_p.Width}×{_p.Height}" : "")<br />
+        @if ((_p?.Taken ?? File.PhotoTaken) is { } taken) { <span>Scattata: @taken.DateTime.ToString("dd/MM/yyyy HH:mm")<br /></span> }
+        <span class="muted">Data del file: @Format.Date(File.Date)</span></p>
+    @if (Loc.Source is ILinkSource) { <PathLink Loc="Loc" File="File" Folder="false" Icon="open_in_new" Text="@(Loc.Source.IsRemote ? "Apri il file" : "Mostra nel PC")" Css="btn" /> }
+</div>
+@code {
+    [Parameter, EditorRequired] public Location Loc { get; set; } = null!;
+    [Parameter, EditorRequired] public FileEntry File { get; set; } = null!;
+    [Parameter] public FileEntry? Other { get; set; }
+    [Parameter] public string? Title { get; set; }
+    private FilePreview? _p;
+    private bool _loading;
+    private FileEntry? _shown;
+    private CancellationTokenSource _cts = new();
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_shown, File)) return;
+        _cts.Cancel();
+        _cts = new();
+        (_shown, _p, _loading) = (File, null, true);
+        _ = Load(Loc, File, _cts.Token);
+    }
+
+    private async Task Load(Location l, FileEntry f, CancellationToken ct)
+    {
+        FilePreview? p = null;
+        try { if (l.Source is IPreviewSource s) p = await Task.Run(() => s.PreviewAsync(l.Root, f, ct), ct); }
+        catch (Exception) { /* restano nome, data e dimensione */ }
+        // la risposta può arrivare quando si guarda già un altro file
+        if (ct.IsCancellationRequested) return;
+        (_p, _loading) = (p, false);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => _cts.Cancel();
+}

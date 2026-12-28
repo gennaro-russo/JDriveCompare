@@ -179,4 +179,13 @@ public class PhoneTests
         var d2 = await Del(r2);
         Assert.Equal((6, 4, 0, 0), (d2.Deleted.Count, d2.AlreadyGone, d2.Kept.Count, r2.Rows.Count));
     }
+
+    [Fact]
+    public async Task Preview_ReadsPhotoFromPhone()
+    {
+        var p = new FakePhone(); p.F[Cam + "a.jpg"] = B(50, 1);
+        var s = new PhoneUsbSource(p);
+        Assert.Equal(50, (await s.PreviewAsync(Cam.TrimEnd('/'), new JDriveCompare.Core.Models.FileEntry { Path = "a.jpg", Size = 50 }, default))!.Image!.Length);
+        Assert.Null(await s.PreviewAsync("", new JDriveCompare.Core.Models.FileEntry { Path = "v.mp4", Size = 50 }, default));
+    }
 }

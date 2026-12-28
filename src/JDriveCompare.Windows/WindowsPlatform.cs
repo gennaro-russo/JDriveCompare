@@ -127,7 +127,15 @@ public sealed class WindowsPlatform : IPlatform
 
     public Task OpenUrlAsync(string url)
     {
-        if (url == "rclone:config")
+        if (url.StartsWith("mostra:"))
+        {
+            // mostra il file in Esplora risorse, senza mai eseguirlo
+            var path = url["mostra:".Length..];
+            var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+            psi.Arguments = File.Exists(path) ? $"/select,\"{path}\"" : $"\"{Path.GetDirectoryName(path)}\"";
+            Process.Start(psi);
+        }
+        else if (url == "rclone:config")
         {
             // apre una console con la configurazione guidata di rclone
             var cfg = string.IsNullOrWhiteSpace(_settings.Current.RcloneConfig) ? "" : $" --config \"{_settings.Current.RcloneConfig}\"";

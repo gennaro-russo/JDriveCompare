@@ -1,7 +1,5 @@
 @page "/simili"
-@implements IDisposable
 @inject AppState State
-@inject IPlatform Platform
 
 <h1>Confronta i simili</h1>
 @if (State.Result is not SearchResult r)
@@ -22,8 +20,8 @@ else
     var cand = row.Similar[_ci];
     <p class="muted">Ne restano @Format.Count(_queue.Count + 1). Le risposte si salvano subito: puoi fermarti e riprendere quando vuoi.</p>
     <div class="pair">
-        @Side("Su " + r.Source.Source.DisplayName, row.Source, _pa, _la, null)
-        @Side("Su " + r.Destination.Source.DisplayName, cand, _pb, _lb, row.Source)
+        <FileCard @key="0" Title="@("Su " + r.Source.Source.DisplayName)" Loc="r.Source" File="row.Source" />
+        <FileCard @key="1" Title="@("Su " + r.Destination.Source.DisplayName)" Loc="r.Destination" File="cand" Other="row.Source" />
     </div>
     @if (row.Similar.Count > 1)
     {
@@ -46,10 +44,7 @@ else
     private Queue<MatchRow> _queue = new();
     private MatchRow? _cur;
     private int _ci;
-    private FilePreview? _pa, _pb;
-    private bool _la, _lb;
     private readonly Stack<MatchRow> _history = new();
-    private CancellationTokenSource _cts = new();
 
     protected override void OnInitialized()
     {
@@ -59,37 +54,10 @@ else
         Next();
     }
 
-    public void Dispose() => _cts.Cancel();
-
     private void Next() => Show(_queue.TryDequeue(out var n) ? n : null);
 
-    private void Show(MatchRow? row)
-    {
-        _cts.Cancel();
-        _cts = new();
-        (_cur, _ci, _pa, _pb) = (row, 0, null, null);
-        if (row == null || State.Result is not SearchResult r) return;
-        _ = Load(r.Source, row.Source, true, _cts.Token);
-        _ = Load(r.Destination, row.Similar[0], false, _cts.Token);
-    }
-
-    private void Candidate(int i)
-    {
-        (_ci, _pb) = (i, null);
-        if (State.Result is SearchResult r) _ = Load(r.Destination, _cur!.Similar[i], false, _cts.Token);
-    }
-
-    private async Task Load(Location l, FileEntry f, bool a, CancellationToken ct)
-    {
-        if (a) _la = true; else _lb = true;
-        FilePreview? p = null;
-        try { if (l.Source is IPreviewSource s) p = await Task.Run(() => s.PreviewAsync(l.Root, f, ct), ct); }
-        catch (Exception) { /* si decide con nome, data e dimensione, o aprendo il file */ }
-        // la risposta può arrivare quando si guarda già un altro file
-        if (ct.IsCancellationRequested || _cur == null || !ReferenceEquals(f, a ? _cur.Source : _cur.Similar[_ci])) return;
-        if (a) (_pa, _la) = (p, false); else (_pb, _lb) = (p, false);
-        await InvokeAsync(StateHasChanged);
-    }
+    private void Show(MatchRow? row) => (_cur, _ci) = (row, 0);
+    private void Candidate(int i) => _ci = i;
 
     private void Answer(Verdict v)
     {
@@ -106,29 +74,4 @@ else
         if (_cur != null) _queue = new(_queue.Prepend(_cur));
         Show(row);
     }
-
-    private RenderFragment Side(string title, FileEntry f, FilePreview? p, bool loading, FileEntry? other) => @<div class="side card">
-        <b>@title</b>
-        <div class="shot">
-            @if (p?.Image != null)
-            {
-                <img src="data:@p.Mime;base64,@Convert.ToBase64String(p.Image)" alt="@f.Name" />
-            }
-            else if (loading)
-            {
-                <span class="spinner"></span>
-            }
-            else
-            {
-                <span class="muted">Anteprima non disponibile</span>
-            }
-            @if (MediaTypes.Video.Contains(f.Extension)) { <span class="badge"><span class="ms">movie</span> @(p?.Duration is { } d ? d.ToString(d.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss") : "Video")</span> }
-        </div>
-        <b class="name">@f.Name</b>
-        <small class="muted name">@PathUtil.Parent(f.Path)</small>
-        <p>@Format.Bytes(f.Size)@(other != null && other.Size != f.Size ? (f.Size > other.Size ? " (più grande)" : " (più piccolo)") : "")@(p?.Width != null ? $" · {p.Width}×{p.Height}" : "")<br />
-            @if ((p?.Taken ?? f.PhotoTaken) is { } taken) { <span>Scattata: @taken.DateTime.ToString("dd/MM/yyyy HH:mm")<br /></span> }
-            <span class="muted">Data del file: @Format.Date(f.Date)</span></p>
-        @if (p?.Url is { } url) { <button class="btn" @onclick="() => Platform.OpenUrlAsync(url)"><span class="ms">open_in_new</span> Apri</button> }
-    </div>;
 }

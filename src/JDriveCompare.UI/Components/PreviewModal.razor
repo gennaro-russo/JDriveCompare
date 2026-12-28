@@ -1,0 +1,37 @@
+@* Anteprima di un file e della sua copia, con avanti e indietro nell'elenco *@
+<div class="modal-back" @onclick="OnClose">
+    <div class="modal preview" @onclick:stopPropagation="true" @onkeydown="Key" tabindex="0" @ref="_el">
+        <header>
+            <span class="muted">@Format.Count(_i + 1) di @Format.Count(Count)</span>
+            <span class="row">
+                <button class="btn icon flat" title="Precedente" disabled="@(_i == 0)" @onclick="() => _i--"><span class="ms">chevron_left</span></button>
+                <button class="btn icon flat" title="Successivo" disabled="@(_i >= Count - 1)" @onclick="() => _i++"><span class="ms">chevron_right</span></button>
+                <button class="btn icon flat" title="Chiudi" @onclick="OnClose"><span class="ms">close</span></button>
+            </span>
+        </header>
+        <div class="preview-body @(Files.Count > 1 ? "pair" : "")">
+            @for (int k = 0; k < Files.Count; k++)
+            {
+                var (l, f) = Files[k];
+                <FileCard @key="k" Loc="l" File="f" Other="@(k > 0 ? Files[0].File : null)" />
+            }
+        </div>
+    </div>
+</div>
+@code {
+    [Parameter] public int Index { get; set; }
+    [Parameter] public int Count { get; set; }
+    [Parameter, EditorRequired] public Func<int, List<(Location Loc, FileEntry File)>> At { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    private int _i;
+    private ElementReference _el;
+    private List<(Location Loc, FileEntry File)> Files => At(_i);
+    protected override void OnInitialized() => _i = Index;
+    protected override async Task OnAfterRenderAsync(bool first) { if (first) await _el.FocusAsync(); }
+    private async Task Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "ArrowRight" && _i < Count - 1) _i++;
+        else if (e.Key == "ArrowLeft" && _i > 0) _i--;
+        else if (e.Key == "Escape") await OnClose.InvokeAsync();
+    }
+}

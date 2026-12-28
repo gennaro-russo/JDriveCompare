@@ -104,6 +104,31 @@ public sealed record FilePreview(byte[]? Image, string Mime = "image/jpeg")
     public TimeSpan? Duration { get; init; }
     /// <summary>Pagina per aprire il file nel drive.</summary>
     public string? Url { get; init; }
+    /// <summary>Inizio del contenuto, per i file di testo.</summary>
+    public string? Text { get; init; }
+}
+
+/// <summary>Sorgente i cui file si possono aprire fuori dall'app.</summary>
+public interface ILinkSource
+{
+    /// <summary>Indirizzo del file, o della cartella che lo contiene. Per il PC è «mostra:percorso».</summary>
+    Task<string?> LinkAsync(string root, FileEntry file, bool folder, CancellationToken ct);
+}
+
+public static class TextPreview
+{
+    private static readonly HashSet<string> Ext = new(StringComparer.OrdinalIgnoreCase) { "txt", "csv", "json", "md", "log", "xml", "ini", "srt", "yml", "yaml" };
+    public static bool IsText(FileEntry f) => Ext.Contains(f.Extension) && f.Size is > 0 and < 2_000_000;
+    public static string Read(byte[] b)
+    {
+        using var r = new StreamReader(new MemoryStream(b), System.Text.Encoding.UTF8, true);
+        var c = new char[4000];
+        var n = r.ReadBlock(c, 0, c.Length);
+        return new string(c, 0, n) + (n == c.Length ? "\n…" : "");
+    }
+    /// <summary>Tipo da mostrare se la foto si può leggere così com'è.</summary>
+    public static string? ImageMime(FileEntry f) => f.Size > 30_000_000 ? null : f.Extension switch
+    { "jpg" or "jpeg" => "image/jpeg", "png" => "image/png", "webp" => "image/webp", "gif" => "image/gif", "bmp" => "image/bmp", _ => null };
 }
 
 public interface IPreviewSource

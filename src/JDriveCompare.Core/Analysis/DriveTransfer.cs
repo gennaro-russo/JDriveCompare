@@ -10,10 +10,9 @@ public sealed class TransferOptions
 {
     /// <summary>Dopo la copia verificata toglie l'originale (nel cestino).</summary>
     public bool Move { get; init; }
-    /// <summary>Foto e video con data certa in questa cartella, divisi per anno e mese. Null = tutto nelle stesse cartelle dell'origine.</summary>
-    public string? PhotoBase { get; init; }
-    /// <summary>Dove va il resto, con le stesse sottocartelle dell'origine.</summary>
-    public string OtherBase { get; init; } = "Da Google Drive";
+    public required TargetChoice Target { get; init; }
+    /// <summary>Copia anche i file che nella destinazione ci sono già, identici, in un'altra cartella.</summary>
+    public bool EvenIfPresent { get; init; }
 }
 
 public sealed record TransferOutcome(int Requested, int Copied, int AlreadyThere, int Removed, long Bytes, List<(MatchRow Row, string Why)> Kept);
@@ -27,11 +26,6 @@ public static class DriveTransfer
     public static bool IsAvailable(SearchResult r) => r.Source.Source is IFileFetcher && r.Destination.Source is IFileStore { CanStore: true }
         && r.Source.Source.Id != r.Destination.Source.Id && r.Source.Source is not PhoneUsbSource;
 
-    internal static string TargetFolder(FileEntry f, string sourceRoot, TransferOptions o) =>
-        o.PhotoBase != null && MediaTypes.Extensions.Contains(f.Extension) && PhotoDates.Of(f) is { Sure: true } d
-            ? YearMonth.Folder(o.PhotoBase, d.When)
-            : PathUtil.Combine(o.OtherBase, PathUtil.Parent(f.Path));
-
     public static async Task<TransferOutcome> RunAsync(SearchResult r, IReadOnlyCollection<MatchRow> rows, TransferOptions o, string tempDir, string logDir,
         ConnectionManager? net, IProgress<string>? log, IProgress<HashProgress>? progress, CancellationToken ct)
     {
@@ -43,6 +37,7 @@ public static class DriveTransfer
         async Task<T> Net<T>(Func<CancellationToken, Task<T>> f, string what) => net != null ? await net.RunAsync(f, what, log, ct) : await f(ct);
         Task Net0(Func<CancellationToken, Task> f, string what) => Net(async c => { await f(c); return true; }, what);
 
+        if (o.Target.Problem() is { } bad) throw new InvalidOperationException(bad);
         long total = rows.Sum(x => x.Source.Size);
         if (await Net(store.FreeSpaceAsync, "il controllo dello spazio") is { } space && space < total + (200L << 20))
             throw new InvalidOperationException($"Su {r.Destination.Source.DisplayName} restano {Format.Bytes(space)}, ne servono {Format.Bytes(total)}. Libera spazio o filtra meno file.");
@@ -80,13 +75,13 @@ public static class DriveTransfer
                 if (new FileInfo(tmp).Length != f.Size || f.Hashes.Any(h => hash.TryGetValue(h.Key, out var v) && v != h.Value)) { why = "scaricato male: il contenuto non corrisponde"; return; }
 
                 string? path = null;
-                foreach (var h in hash) if (byContent.TryGetValue((f.Size, h.Key + h.Value), out path)) break;
+                if (!o.EvenIfPresent) foreach (var h in hash) if (byContent.TryGetValue((f.Size, h.Key + h.Value), out path)) break;
                 bool was = path != null;
                 if (path == null)
                 {
                     if (f.ModTime is { } t) File.SetLastWriteTimeUtc(tmp, t.UtcDateTime);
                     var probe = new FileEntry { Path = f.Path, Size = f.Size };
-                    lock (gate) path = free.Take(TargetFolder(f, r.Source.Root, o), probe).Path;
+                    lock (gate) path = free.Take(o.Target.FolderFor(f), probe).Path;
                     await Net0(t => store.UploadAsync(tmp, path, t), "la copia");
                 }
                 // la copia vale solo se il drive di destinazione dichiara la stessa impronta
@@ -135,6 +130,8 @@ public static class DriveTransfer
         // da qui in poi le righe riflettono ciò che è stato davvero copiato
         foreach (var (row, path, copy) in good)
         {
+            // era già identico altrove e non è stato ricopiato: la riga resta com'era
+            if (row.Status == MatchStatus.IdenticalHash && row.Match != null && PathUtil.Combine(r.Destination.Root, row.Match.Path).Equals(path, StringComparison.OrdinalIgnoreCase)) continue;
             row.CopiedTo = path;
             if (PathUtil.RelativeTo(path, r.Destination.Root) is not { Length: > 0 } rel) continue;
             row.Match = new FileEntry { Path = rel, Size = copy.Size, ModTime = copy.ModTime, Hashes = copy.Hashes };

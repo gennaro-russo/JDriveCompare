@@ -1,0 +1,14 @@
+@inject AppState State
+<button class="pathlink ellipsis @Css" title="@($"{(Folder ? "Apri la cartella" : "Apri il file")}: {File.Path}")" disabled="@_busy" @onclick="Go" @onclick:stopPropagation="true">@if (Icon != null) {<span class="ms">@Icon</span>}@(Text ?? (Folder ? FolderText : File.Path))</button>
+@code {
+    [Parameter, EditorRequired] public Location Loc { get; set; } = null!;
+    [Parameter, EditorRequired] public FileEntry File { get; set; } = null!;
+    /// <summary>True = apre la cartella che contiene il file.</summary>
+    [Parameter] public bool Folder { get; set; } = true;
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public string? Icon { get; set; }
+    [Parameter] public string Css { get; set; } = "";
+    private bool _busy;
+    private string FolderText => PathUtil.Parent(File.Path) is { Length: > 0 } p ? p : "/";
+    private async Task Go() { _busy = true; await State.OpenAsync(Loc, File, Folder); _busy = false; }
+}

@@ -53,15 +53,23 @@ public static class PhotoOrganizer
             || last.StartsWith("foto del 20") || last.StartsWith("photos from 20");
     }
 
-    public static OrganizePlan Plan(IReadOnlyCollection<FileEntry> files, string baseFolder, IReadOnlySet<string> folders, bool includeUnsure)
+    public static OrganizePlan Plan(IReadOnlyCollection<FileEntry> files, string baseFolder, IReadOnlySet<string> folders, bool includeUnsure, TargetChoice? target = null)
     {
         baseFolder = PathUtil.Normalize(baseFolder);
-        var plan = new OrganizePlan { Base = baseFolder };
+        var plan = new OrganizePlan { Base = target is { Mode: not TargetMode.YearMonth } ? target.Folder : baseFolder };
         var free = new FreePaths(files);
         // prima i file con la data certa e il percorso più corto: a loro resta il nome pulito
         foreach (var f in files.Where(f => MediaTypes.Extensions.Contains(f.Extension) && f.Size > 0 && folders.Contains(PathUtil.Parent(f.Path)) && !YearMonth.IsIn(baseFolder, f.Path))
                      .OrderBy(f => f.Path.Length).ThenBy(f => f.Path, StringComparer.Ordinal))
         {
+            if (target is { Mode: not TargetMode.YearMonth })
+            {
+                // tutto in una cartella scelta dall'utente: la data non serve
+                if (PathUtil.RelativeTo(f.Path, target.Folder) != null) continue;
+                var (dest, twin) = free.Take(target.FolderFor(f), f);
+                if (twin) plan.Identical.Add(f); else plan.Moves.Add(new MoveOp(f, dest));
+                continue;
+            }
             var when = PhotoDates.Of(f);
             if (when is not { Sure: true }) { plan.Unsure.Add(f); if (!includeUnsure || when == null) continue; }
             var (to, same) = free.Take(YearMonth.Folder(baseFolder, when!.Value.When), f);
