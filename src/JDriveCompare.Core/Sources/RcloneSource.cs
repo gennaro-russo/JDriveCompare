@@ -23,8 +23,13 @@ public sealed record RcloneRemote(string Name, string Type)
 /// Sorgente basata su rclone (Windows). remote = nome del remote configurato (es. "gdrive"),
 /// oppure null per una cartella locale del PC.
 /// </summary>
-public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource, IByIdSource, IQuotaSource
+public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource, IByIdSource, IQuotaSource, ISeekableSource
 {
+    public Task<Stream> OpenSeekableAsync(string root, FileEntry file, CancellationToken ct) =>
+        _remote == null ? Task.FromResult<Stream>(File.OpenRead(Full(root, file.Path)))
+        : Previews is ISeekableSource s && !string.IsNullOrEmpty(file.Id) ? s.OpenSeekableAsync(root, file, ct)
+        : throw new InvalidOperationException("Da questo drive gli zip non si possono leggere.");
+
     // su Google Drive due file possono avere lo stesso nome nella stessa cartella: rclone non li distingue, l'API sì
     private GoogleDriveSource? Google => Previews as GoogleDriveSource;
     public bool ById => RemoteType == "drive" && Google != null;

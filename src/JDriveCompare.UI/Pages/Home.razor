@@ -22,6 +22,14 @@
         <span>Porta foto e video sparsi nelle cartelle dentro Anno/Mese. Vedi prima cosa si sposta e puoi annullare.</span>
     </button>
 }
+@if (Platform.UsesRclone)
+{
+    <button class="action-card" style="width:100%" @onclick='() => Open("analisi/takeout")'>
+        <span class="ms big c-green">photo_album</span>
+        <b>Cosa posso cancellare da Google Foto?</b>
+        <span>Legge gli zip di Google Takeout senza estrarli e ti dice, mese per mese, cosa è già su OneDrive.</span>
+    </button>
+}
 <div class="cards3">
     <button class="action-card" @onclick='() => Open("analisi/cerca")'>
         <span class="ms big c-blue">travel_explore</span>

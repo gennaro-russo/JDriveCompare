@@ -73,18 +73,22 @@ else
                 }
             </div>
             <section class="card summary">
-                <p><span class="ms c-green">delete_sweep</span> Cancellabili in sicurezza dalla sorgente: <b>@Format.Count(s.Deletable(false).Count()) file, @Format.Bytes(s.Deletable(false).Sum(x => x.Source.Size))</b></p>
+                <p><span class="ms c-green">delete_sweep</span> @(s.Source.Source.Id.StartsWith(TakeoutZipSource.Prefix) ? $"Già su {s.Destination.Source.DisplayName}, identici" : "Cancellabili in sicurezza dalla sorgente"): <b>@Format.Count(s.Deletable(false).Count()) file, @Format.Bytes(s.Deletable(false).Sum(x => x.Source.Size))</b></p>
                 <p><span class="ms c-red">upload</span> Mancanti o diversi: <b>@Format.Count(s.ToCopy.Count()) file, @Format.Bytes(s.ToCopy.Sum(x => x.Source.Size))</b></p>
                 @if (s.ToReview.Any())
                 {
                     <p><span class="ms c-orange">compare</span> Forse già presenti in un'altra versione: <b>@Format.Count(s.ToReview.Count()) file</b> da guardare uno a uno</p>
                     <a class="btn primary" href="simili"><span class="ms">compare</span> Confronta i simili</a>
                 }
-                @if (_filterS != null)
+                @if (_filterS != null && !s.Source.Source.Id.StartsWith(TakeoutZipSource.Prefix))
                 {
                     <p class="muted">@StatusInfo.Help(_filterS.Value)</p>
                 }
             </section>
+            @if (s.Source.Source is TakeoutZipSource || s.Source.Source.Id.StartsWith(TakeoutZipSource.Prefix))
+            {
+                <MonthPanel Result="s" OnPick="l => { _sel.Clear(); _sel.UnionWith(l); (_filterS, _q, _folder) = (null, string.Empty, null); }" />
+            }
             _sel.IntersectWith(s.Rows);
             var scope = _sel.Count > 0 ? _sel : s.Rows.Where(x => InFolder(x) && Match(x.Source.Path, x.Match?.Path)).ToHashSet();
             var locked = s.Rows.Where(x => s.IsProtected(x.Source)).ToList();
@@ -142,7 +146,7 @@ else
                             <span class="dot @StatusInfo.Css(x.Status)" title="@StatusInfo.Title(x.Status)"></span>
                             <div class="item-text">
                                 <button class="filelink ellipsis" title="Anteprima" @onclick="() => Preview(rows.IndexOf(x), rows.Count, i => Pair(s, rows[i]))">@x.Source.Name</button>
-                                <small class="muted linkrow"><PathLink Loc="s.Source" File="x.Source" /><span>· @Format.Date(x.Source.Date)@(x.Source.SamePath ? " · stesso nome di un altro file" : "")@(s.IsProtected(x.Source) ? " · protetto" : "")</span></small>
+                                <small class="muted linkrow"><PathLink Loc="s.Source" File="x.Source" /><span>· @(s.Source.Source.Id.StartsWith(TakeoutZipSource.Prefix) ? (PhotoDates.Of(x.Source) is { Sure: true } pd ? pd.When.ToString("dd/MM/yyyy") : "senza data") : Format.Date(x.Source.Date))@(x.Source.SamePath ? " · stesso nome di un altro file" : "")@(s.IsProtected(x.Source) ? " · protetto" : "")</span></small>
                                 @if (x.CopiedTo != null)
                                 {
                                     <small class="match linkrow"><span class="ms">cloud_done</span><PathLink Loc="new Location(s.Destination.Source, string.Empty)" File="new FileEntry { Path = x.CopiedTo }" Text="@("copiato in " + x.CopiedTo)" /></small>

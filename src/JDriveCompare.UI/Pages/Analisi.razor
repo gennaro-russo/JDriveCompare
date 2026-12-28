@@ -29,6 +29,10 @@ else
     {
         <p class="card warn">Nessun telefono pronto. Collegalo con il cavo, sbloccalo, scegli <b>«Trasferimento file»</b> nella notifica USB e premi «Aggiorna sorgenti».</p>
     }
+    @if (_a?.Option?.IsTakeout == true)
+    {
+        <p class="note"><span class="ms">folder_zip</span> <span>L'app legge gli archivi <b>takeout-….zip</b> senza estrarli. Lascia vuota la cartella per cercarli ovunque. Se sono sul PC, scegli «Zip di Takeout su questo PC» e la cartella che li contiene. La verifica legge il contenuto da Internet: con molti GB può durare ore, ma puoi interromperla e riprenderla.</span></p>
+    }
     <section class="card">
         @if (Platform.UsesRclone)
         {
@@ -84,7 +88,7 @@ else
             <span><b>Verifica il contenuto con l'hash</b><br />
                 <small class="muted">Certezza assoluta. Se i due drive non hanno un hash in comune (Google Drive e OneDrive) scarica solo i file con un possibile doppione; prima ti chiede conferma.</small></span>
         </label>
-        @if (Kind == JobKind.Cerca && _a?.Option?.Source.IsRemote == false)
+        @if (Kind == JobKind.Cerca && _a?.Option?.Source.IsRemote == false && _a.Option.IsTakeout == false)
         {
             <label class="toggle">
                 <input type="checkbox" @bind="_takeout" />
@@ -129,7 +133,7 @@ else
 
     protected override void OnParametersSet()
     {
-        Kind = Tipo?.ToLowerInvariant() switch { "confronta" => JobKind.Confronta, "doppioni" => JobKind.Doppioni, "telefono" or "cerca" => JobKind.Cerca, _ => Kind };
+        Kind = Tipo?.ToLowerInvariant() switch { "confronta" => JobKind.Confronta, "doppioni" => JobKind.Doppioni, "telefono" or "takeout" or "cerca" => JobKind.Cerca, _ => Kind };
     }
 
     protected override async Task OnInitializedAsync()
@@ -161,6 +165,7 @@ else
                 return;
             }
             if (Usb) ApplyPhonePreset();
+            if (Tipo?.ToLowerInvariant() == "takeout") ApplyTakeoutPreset();
         }
         catch (Exception ex) { _loadError = ex.Message; }
         _loading = false;
@@ -191,6 +196,16 @@ else
     private PickedLocation? Relink(PickedLocation? l) =>
         l?.Option != null && _sources.FirstOrDefault(s => s.Id == l.Option.Id) is { } o
             ? new PickedLocation(o, l.Path.Length > 0 ? l.Path : o.DefaultPath) : null;
+
+    /// <summary>Zip di Takeout su OneDrive → tutto OneDrive, con verifica del contenuto.</summary>
+    private void ApplyTakeoutPreset()
+    {
+        if (_sources.FirstOrDefault(s => s.IsOneDrive) is not { } od) return;
+        _b = Pick(od);
+        if (_sources.FirstOrDefault(s => s.Id == TakeoutZipSource.Prefix + od.Id) is { } z) _a = Pick(z);
+        _types = "media";
+        _verify = true;
+    }
 
     /// <summary>Telefono (DCIM) → tutto OneDrive, solo video, con verifica del contenuto.</summary>
     private void ApplyPhonePreset()

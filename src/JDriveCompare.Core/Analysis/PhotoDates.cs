@@ -36,6 +36,8 @@ public static partial class PhotoDates
     /// <summary>Sure = false quando resta solo la data del file, che può essere quella di una copia.</summary>
     public static (DateTime When, bool Sure)? Of(FileEntry f)
     {
+        // data scritta da Google Foto nell'esportazione
+        if (f.Taken is { } g && g.Year >= 1970) return (g.LocalDateTime, true);
         var name = FromName(f.Name);
         DateTime? exif = f.PhotoTaken is { } t && t.Year >= 1995 && t < DateTimeOffset.Now.AddDays(2) ? t.DateTime : null;
         // scarto di poche ore = fuso orario: l'ora scritta nel nome è quella locale

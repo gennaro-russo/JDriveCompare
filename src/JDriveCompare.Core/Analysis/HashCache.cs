@@ -37,6 +37,9 @@ public sealed class HashCache
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..32];
     }
 
+    /// <summary>Altri dati ricavati leggendo il file (es. la data di scatto).</summary>
+    public string? Get(Location loc, FileEntry f, string what) => Key(loc, f, what) is { } k ? _d.GetValueOrDefault(k) : null;
+
     /// <summary>Assegna l'impronta se è già nota.</summary>
     public bool TryFill(Location loc, FileEntry f, string type)
     {

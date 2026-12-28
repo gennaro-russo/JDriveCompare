@@ -8,8 +8,16 @@ using JDriveCompare.Core.Net;
 namespace JDriveCompare.Core.Sources;
 
 /// <summary>Base comune per i drive letti via API REST (OneDrive, Google Drive).</summary>
-public abstract class HttpDriveSourceBase : IFileSource
+public abstract class HttpDriveSourceBase : IFileSource, ISeekableSource
 {
+    public async Task<Stream> OpenSeekableAsync(string root, FileEntry file, CancellationToken ct) =>
+        await RangeStream.OpenAsync(file.Size, (from, to, c) => SendAsync(() =>
+        {
+            var q = new HttpRequestMessage(HttpMethod.Get, DownloadUrl(file));
+            q.Headers.Range = new RangeHeaderValue(from, to);
+            return q;
+        }, c, HttpCompletionOption.ResponseHeadersRead), ct);
+
     protected readonly HttpClient Http;
     protected readonly IAccessTokenProvider Tokens;
 

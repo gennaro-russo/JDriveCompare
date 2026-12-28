@@ -67,11 +67,21 @@ sealed class PreviewPlatform(string kind) : IPlatform
         g.Add("Foto/MiaApp/foto/IMG_1.jpg", new byte[333], 333000, t);
         od.Add("Immagini/WhatsApp Images/IMG-20230304-WA0001.jpg", new byte[77], 77000, t);
         od.Add("Foto/Battesimo Cristina/IMG_20220911_111111.jpg", new byte[78], 78000, t);
+        var zs = new MemoryStream();
+        using (var za = new System.IO.Compression.ZipArchive(zs, System.IO.Compression.ZipArchiveMode.Create, true))
+            for (int i = 0; i < 40; i++)
+            {
+                var d = new byte[20000 + i * 10]; rnd.NextBytes(d);
+                using (var e = za.CreateEntry($"Takeout/Google Foto/Foto del {2023 + i % 2}/IMG_{2023 + i % 2}{i % 5 + 1:00}{i % 27 + 1:00}_101010.jpg").Open()) e.Write(d);
+                if (i % 5 != 2 || i == 7) od.Add($"Immagini/Rullino/z{i}.jpg", d, d.Length, t);
+            }
+        od.Add("Backup/takeout-20240701T000000Z-001.zip", zs.ToArray(), zs.Length, t);
         od.Add("Video/VID_1.mp4", new byte[1234567], 1234567, t);
         return
         [
             new SourceOption(g, "gdrive  (Google Drive)", "add_to_drive", "Google Drive: hash MD5."),
             new SourceOption(od, "onedrive  (OneDrive)", "cloud", "OneDrive: hash QuickXor."),
+            new SourceOption(new TakeoutZipSource(od), "Zip di Takeout su OneDrive", "folder_zip", "Foto e video dentro gli archivi takeout-….zip, letti senza estrarli."),
             new SourceOption(new PhoneUsbSource(new DemoPhone()), "OPPO  (USB)", "smartphone", "Letto dal cavo in sola lettura: tienilo sbloccato durante l'analisi.", "Memoria interna/DCIM"),
         ];
     }
@@ -93,8 +103,9 @@ sealed class PreviewPlatform(string kind) : IPlatform
     public void SettingsChanged() { }
 }
 
-sealed class MemSource(string id, string name, string hash) : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource, IQuotaSource
+sealed class MemSource(string id, string name, string hash) : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource, IQuotaSource, ISeekableSource
 {
+    public Task<Stream> OpenSeekableAsync(string root, FileEntry f, CancellationToken ct) => Task.FromResult<Stream>(new MemoryStream(_f[f.Id!].D));
     public Task<string?> LinkAsync(string root, FileEntry f, bool folder, CancellationToken ct) => id == "gdrive" ? Task.FromResult<string?>("https://example.com/" + folder) : throw new DriveApiException(404, "x");
     public async Task<DriveQuota?> QuotaAsync(CancellationToken ct) { await Task.Delay(200, ct); return id == "gdrive" ? new(107374182400, 14000000000, 1750000000, 900000000, 91600000000) : new(1099511627776, 610000000000, 489511627776, 3000000000, null); }
     private bool _ro = id == "gdrive";

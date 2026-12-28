@@ -122,6 +122,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         int known = ApplyKnownHashes(r);
         if (known > 0) progress?.Report($"{known:N0} file già verificati in passato e non cambiati: non serve rileggerli.");
         if (o.Verify) r.PendingVerify = PlanSearchVerify(r, A, B, o);
+        if (r.PendingVerify == null) await FillDatesAsync(r, progress, ct);
         SimilarFinder.Run(r);
         return r;
     }
@@ -260,6 +261,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         await ComputeAsync(r.Source, plan.NeedA, plan.HashType, progress, ct);
         await ComputeAsync(r.Destination, plan.NeedB, plan.HashType, progress, ct);
         ApplySearchVerify(r, plan.HashType);
+        await FillDatesAsync(r, null, ct);
         SimilarFinder.Run(r);
         int unread = plan.NeedA.Concat(plan.NeedB).Count(f => !f.Hashes.ContainsKey(plan.HashType));
         if (unread > 0)
@@ -267,6 +269,24 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         r.PendingVerify = null;
         r.Verified = true;
         r.HashUsed = plan.HashType;
+    }
+
+    /// <summary>Data di scatto per i file che non la portano nel nome: serve per i mesi e per Anno/Mese.</summary>
+    private async Task FillDatesAsync(SearchResult r, IProgress<string>? progress, CancellationToken ct)
+    {
+        if (r.Source.Source is not IDateSource d) return;
+        var todo = new List<FileEntry>();
+        foreach (var f in r.Rows.Select(x => x.Source).Where(f => f.Taken == null && PhotoDates.FromName(f.Name) == null))
+            if (long.TryParse(_hashes?.Get(r.Source, f, "scatto"), out var s)) f.Taken = DateTimeOffset.FromUnixTimeSeconds(s); else todo.Add(f);
+        if (todo.Count == 0) return;
+        progress?.Report($"Leggo le date di scatto di {todo.Count:N0} file…");
+        try
+        {
+            foreach (var (f, t) in await d.DatesAsync(r.Source.Root, todo, progress, ct)) { f.Taken = t; _hashes?.Put(r.Source, f, "scatto", t.ToUnixTimeSeconds().ToString()); }
+            _hashes?.Save();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NetworkException or DriveApiException or IOException)
+        { r.Notes.Add("Non sono riuscito a leggere tutte le date di scatto: qualche file risulta senza mese."); }
     }
 
     /// <summary>Usa le impronte calcolate nelle analisi precedenti.</summary>
@@ -312,6 +332,8 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         IProgress<HashProgress>? progress, CancellationToken ct)
     {
         var todo = files.Where(f => _hashes?.TryFill(loc, f, htype) != true).OrderByDescending(f => f.Size).ToList();
+        // dentro un archivio conviene andare in ordine
+        if (loc.Source is ISequentialSource) todo = files.Where(f => !f.Hashes.ContainsKey(htype)).ToList();
         long total = todo.Sum(f => f.Size), done = 0;
         int n = 0;
         while (n < todo.Count)

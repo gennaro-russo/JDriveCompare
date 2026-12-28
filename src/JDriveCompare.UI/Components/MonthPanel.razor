@@ -1,0 +1,47 @@
+@inject AppState State
+<section class="card">
+    <h2><span class="ms">calendar_month</span> Cosa puoi cancellare da Google Foto</h2>
+    @if (_unverified)
+    {
+        <p class="note"><span class="ms">warning</span> Il contenuto non è stato verificato del tutto: ripeti l'analisi con «Verifica il contenuto» prima di cancellare.</p>
+    }
+    <p>Mesi completi: <b>@Format.Count(_m.Count(Full)) di @Format.Count(_m.Count)</b>. In un mese completo ogni foto dell'esportazione è già su @Result.Destination.Source.DisplayName, fuori dagli zip.</p>
+    <div class="list months">
+        @foreach (var y in _m.GroupBy(m => m.Year))
+        {
+            <div class="month year"><b>@(y.Key == 0 ? "Senza data" : y.Key)</b><small class="muted">@Format.Count(y.Sum(m => m.Rows.Count)) file · @Format.Bytes(y.Sum(m => m.Bytes))</small></div>
+            @foreach (var m in y)
+            {
+                <div class="month">
+                    <span class="ms @(Full(m) ? "c-green" : "c-orange")">@(Full(m) ? "check_circle" : "pending")</span>
+                    <span class="grow">@Name(m)</span>
+                    <small class="muted">@Format.Count(m.Rows.Count) file · @Format.Bytes(m.Bytes)</small>
+                    @if (Full(m)) { <span class="lab">Completo</span> }
+                    else { <button class="btn" @onclick="() => OnPick.InvokeAsync(m.Rows.Where(r => !MonthReport.IsSafe(r)).ToList())">@Format.Count(m.Left) da sistemare</button> }
+                </div>
+            }
+        }
+    </div>
+    <p class="muted small">«Da sistemare» sceglie quei file nell'elenco: copiali o confrontali, poi il mese diventa completo. Vale solo per ciò che era in Google Foto il giorno dell'esportazione@(_last != null ? $": la foto più recente è del {_last:dd/MM/yyyy}" : ""). Le foto aggiunte dopo non sono state controllate.</p>
+</section>
+@code {
+    [Parameter, EditorRequired] public SearchResult Result { get; set; } = null!;
+    [Parameter] public EventCallback<List<MatchRow>> OnPick { get; set; }
+    private List<MonthLine> _m = [];
+    private DateTime? _last;
+    private bool _unverified;
+    private (SearchResult?, int, int) _seen;
+    private bool Full(MonthLine m) => m.Left == 0;
+
+    protected override void OnParametersSet()
+    {
+        var key = (Result, Result.Rows.Count, Result.Rows.Count(MonthReport.IsSafe));
+        if (_seen.Equals(key)) return;
+        _seen = key;
+        _m = MonthReport.Build(Result);
+        _last = Result.Rows.Select(r => PhotoDates.Of(r.Source) is { Sure: true } d ? d.When : (DateTime?)null).Max();
+        _unverified = Result.Rows.Any(r => r.Status is MatchStatus.NameSizeDate or MatchStatus.NameSize or MatchStatus.RenamedSizeDate or MatchStatus.SizeOnly);
+    }
+
+    private static string Name(MonthLine m) => m.Month == 0 ? "mese non noto" : System.Globalization.CultureInfo.GetCultureInfo("it-IT").DateTimeFormat.GetMonthName(m.Month);
+}

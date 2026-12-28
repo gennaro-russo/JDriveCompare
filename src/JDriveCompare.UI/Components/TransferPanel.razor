@@ -17,7 +17,7 @@
 {
     @if (!_open)
     {
-        <button class="btn" @onclick="Ask"><span class="ms">drive_file_move</span> @(Explicit ? $"Copia o sposta i {Format.Count(Chosen.Count)} scelti" : "Copia o sposta i mancanti") su @Result.Destination.Source.DisplayName…</button>
+        <button class="btn" @onclick="Ask"><span class="ms">drive_file_move</span> @(Explicit ? $"{(CanMove ? "Copia o sposta" : "Copia")} i {Format.Count(Chosen.Count)} scelti" : (CanMove ? "Copia o sposta" : "Copia") + " i mancanti") su @Result.Destination.Source.DisplayName…</button>
     }
     else
     {
@@ -27,10 +27,13 @@
             {
                 <p class="note"><span class="ms">info</span> Il contenuto non è stato verificato: qui possono esserci file che hai già. Prima di copiare, l'app salta quelli identici.</p>
             }
+            @if (Result.Source.Source is IFileDeleter { CanDelete: true })
+            {
             <div class="segmented">
                 <button class="@(!_move ? "on" : "")" @onclick="() => _move = false"><span class="ms">content_copy</span> Copia</button>
                 <button class="@(_move ? "on" : "")" @onclick="() => _move = true"><span class="ms">drive_file_move</span> Sposta</button>
             </div>
+            }
             <p class="muted">@(_move ? "Dopo aver verificato ogni copia, l'originale va nel cestino di " + Result.Source.Source.DisplayName + "." : "Gli originali restano dove sono.")</p>
             @if (!Explicit && Waiting > 0)
             {
@@ -69,9 +72,10 @@
     [Parameter] public string Filter { get; set; } = "";
     /// <summary>I file li ha scelti l'utente uno per uno.</summary>
     [Parameter] public bool Explicit { get; set; }
+    private bool CanMove => Result.Source.Source is IFileDeleter { CanDelete: true };
     private bool _open, _move, _unreviewed, _blocked, _even;
     private TargetChoice? _choice;
-    private TargetChoice _t => _choice ??= new TargetChoice { PhotoBase = State.PhotoBase(Result), Other = "Da " + (Result.Source.Source is RcloneSource { RemoteType: "drive" } ? "Google Drive" : Result.Source.Source.DisplayName) };
+    private TargetChoice _t => _choice ??= new TargetChoice { PhotoBase = State.PhotoBase(Result), Mode = Result.Source.Source is TakeoutZipSource ? TargetMode.YearMonth : TargetMode.NewFolder, Other = Result.Source.Source is TakeoutZipSource ? "Da Google Foto" : "Da " + (Result.Source.Source is RcloneSource { RemoteType: "drive" } ? "Google Drive" : Result.Source.Source.DisplayName) };
 
     private int Waiting => Result.ToReview.Count(_set.Contains);
     private HashSet<MatchRow> _set = [];

@@ -60,6 +60,9 @@ public sealed class WindowsPlatform : IPlatform
             .ToList();
         res.Add(new SourceOption(new RcloneSource(_rc, null) { LocalTrash = MoveToRecycleBin }, "Cartella del PC", "computer",
             "Una cartella sul disco, ad esempio un'esportazione di Google Takeout estratta."));
+        foreach (var o in res.Where(o => o.IsOneDrive || o.IsGoogleDrive || !o.Source.IsRemote).ToList())
+            res.Add(new SourceOption(new TakeoutZipSource(o.Source, _net), $"Zip di Takeout su {(o.IsOneDrive ? "OneDrive" : o.IsGoogleDrive ? "Google Drive" : "questo PC")}", "folder_zip",
+                "Foto e video dentro gli archivi takeout-….zip, letti senza estrarli."));
         res.AddRange(await Task.Run(FindPhones, ct));
         return res;
     }
@@ -83,6 +86,12 @@ public sealed class WindowsPlatform : IPlatform
     public async Task<(Location Location, string? Note)> ResolveAsync(Location l, IReadOnlyList<SourceOption> sources, CancellationToken ct)
     {
         if (l.Source.IsRemote) return (l, null);
+        if (l.Source is TakeoutZipSource zs)
+        {
+            // zip in una cartella sincronizzata: si leggono dal cloud, senza riempire il disco
+            var (li, note) = await ResolveAsync(new Location(zs.Inner, l.Root), sources, ct);
+            return li.Source.IsRemote && sources.FirstOrDefault(s => s.Id == TakeoutZipSource.Prefix + li.Source.Id) is { } zo ? (new Location(zo.Source, li.Root), note) : (l, null);
+        }
         var path = Path.GetFullPath(l.Root);
         var root = new[] { "OneDrive", "OneDriveConsumer" }.Select(Environment.GetEnvironmentVariable)
             .FirstOrDefault(r => !string.IsNullOrEmpty(r) && PathUtil.RelativeTo(path, r) != null);

@@ -11,6 +11,7 @@ public sealed record SourceOption(IFileSource Source, string Label, string Icon,
     public bool IsGoogleDrive => Source.Id == "gdrive" || Source is RcloneSource { RemoteType: "drive" };
     public bool IsPhone => Source is PhoneUsbSource;
     public bool IsOneDrive => Source.Id == "onedrive" || Source is RcloneSource { RemoteType: "onedrive" };
+    public bool IsTakeout => Source is TakeoutZipSource;
     public string Id => Source.Id;
 }
 

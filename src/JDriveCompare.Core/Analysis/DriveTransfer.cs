@@ -81,7 +81,7 @@ public static class DriveTransfer
                 bool was = path != null;
                 if (path == null)
                 {
-                    if (f.ModTime is { } t) File.SetLastWriteTimeUtc(tmp, t.UtcDateTime);
+                    if (f.Date is { } t) File.SetLastWriteTimeUtc(tmp, t.UtcDateTime);
                     var probe = new FileEntry { Path = f.Path, Size = f.Size };
                     lock (gate) path = free.Take(o.Target.FolderFor(f), probe).Path;
                     await Net0(t => store.UploadAsync(tmp, path, t), "la copia");

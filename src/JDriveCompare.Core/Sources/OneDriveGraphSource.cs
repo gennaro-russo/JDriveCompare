@@ -200,7 +200,7 @@ public sealed partial class OneDriveGraphSource(HttpClient http, IAccessTokenPro
         return res;
     }
 
-    protected override string DownloadUrl(FileEntry f) => $"{Api}/me/drive/items/{f.Id}/content";
+    protected override string DownloadUrl(FileEntry f) => $"{Api}/me/drive/items/{ItemId(f.Id!)}/content";
 
     public async Task<string?> GetAccountNameAsync(CancellationToken ct)
     {
