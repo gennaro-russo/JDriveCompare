@@ -78,6 +78,9 @@ else
             @if (_plan.Unsure.Count > 0) { <p>@Format.Count(_plan.Unsure.Count) senza data di scatto: @(_unsure ? "usano la data del file." : "restano dove sono.")</p> }
             @if (_t.Mode == TargetMode.YearMonth) {<div class="chips">@foreach (var g in _pick.GroupBy(m => PathUtil.Parent(m.To)[(_plan.Base.Length > 0 ? _plan.Base.Length + 1 : 0)..][..4]).OrderBy(g => g.Key)) { <span class="chip">@g.Key: @Format.Count(g.Count())</span> }</div>}
             <label class="pick-all"><input type="checkbox" checked="@(_pick.Count == _plan.Moves.Count)" @onchange="e => { _pick.Clear(); if ((bool)e.Value!) _pick.UnionWith(_plan.Moves); }" /><span>Scegli tutti i @Format.Count(_plan.Moves.Count) file</span></label>
+            <details><summary><b>Scegli per cartella</b></summary>
+                <FolderTree T="MoveOp" Items="_plan.Moves" FileOf="m => m.File" Selected="_pick" Changed="StateHasChanged" />
+            </details>
             <div class="list" style="margin-top:12px">
                 <Virtualize Items="_plan.Moves" Context="m" ItemSize="80">
                     <div class="item"><div class="item-main"><input type="checkbox" class="pickbox" title="Scegli" checked="@_pick.Contains(m)" @onchange="e => { if ((bool)e.Value!) _pick.Add(m); else _pick.Remove(m); }" /><div class="item-text"><button class="filelink small ellipsis" title="Anteprima" @onclick="() => _view = _plan.Moves.IndexOf(m)">@m.File.Name</button><small class="muted linkrow"><PathLink Loc="Root" File="m.File" /></small><small class="ellipsis match"><span class="ms">subdirectory_arrow_right</span>@m.To</small></div></div></div>
@@ -152,7 +155,7 @@ else
         {
             if (await Source() is { } s)
             {
-                _files = await State.ListAsync(s);
+                _files = (await State.ListAsync(s)).Where(f => !State.IsProtected(s, [], PathUtil.Parent(f.Path))).ToList();
                 _t = new TargetChoice { Mode = TargetMode.YearMonth, PhotoBase = YearMonth.Detect(_files) ?? "Immagini/Rullino" };
                 Refresh();
                 _sel.Clear();

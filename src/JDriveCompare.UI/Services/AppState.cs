@@ -39,12 +39,44 @@ public sealed class AppState
             try { src = (await _platform.GetSourcesAsync(default)).ToList(); } catch (Exception) { /* si può comunque leggere */ }
             // il telefono può cambiare identificativo USB: vale anche lo stesso nome
             Result = await Task.Run(() => Store.Load(id, (i, n) => src.FirstOrDefault(s => s.Id == i)?.Source ?? src.FirstOrDefault(s => s.IsPhone && s.Source.DisplayName == n)?.Source));
-            if (Result is SearchResult s) _verdicts.Apply(s);
+            if (Result is SearchResult s) { ApplyRules(s); _verdicts.Apply(s); }
             Phase = JobPhase.Done;
         }
         catch (Exception ex) { Error = "Non riesco ad aprire l'analisi salvata: " + ex.Message; }
         Notify();
     }
+
+    // ---------------------------------------------------------------- cartelle protette
+
+    public bool IsProtected(IFileSource src, IReadOnlyCollection<string> apps, string fullPath) => FolderRules.IsProtected(Settings.Current.FolderRules, src.Id, apps, fullPath);
+
+    private void ApplyRules(SearchResult r)
+    {
+        // la risposta dipende solo dalla cartella: si calcola una volta per cartella
+        var known = new Dictionary<string, bool>();
+        r.IsProtected = f =>
+        {
+            var dir = PathUtil.Parent(f.Path);
+            lock (known)
+                return known.TryGetValue(dir, out var v) ? v : known[dir] = IsProtected(r.Source.Source, r.AppFolders, PathUtil.Combine(r.Source.Root, dir));
+        };
+    }
+
+    public void SetProtected(string sourceId, string fullPath, bool? protect)
+    {
+        if (IsBusy) return;
+        var rules = Settings.Current.FolderRules;
+        if (protect is { } p) FolderRules.Set(rules, sourceId, fullPath, p); else rules.Remove(FolderRules.Key(sourceId, fullPath));
+        try { Settings.Save(); } catch (IOException) { }
+        if (Result is SearchResult r) ApplyRules(r);
+        Notify();
+    }
+
+    // ---------------------------------------------------------------- spazio
+
+    /// <summary>Tutti i file di un drive; riusa l'elenco letto nell'ultima ora, se non si chiede di rileggerlo.</summary>
+    public Task<List<FileEntry>> SpaceListAsync(IFileSource s, bool reread, IProgress<string> log, CancellationToken ct) =>
+        Task.Run(() => new CompareEngine(Net, _cacheDir).LoadAsync(new Location(s, ""), new AnalysisOptions { ExcludedFolders = [], ReuseListingMinutes = reread ? 0 : 60 }, false, log, ct), ct);
 
     public void CloseResult() { if (IsBusy) return; Result = null; Error = null; Phase = JobPhase.Idle; Notify(); }
 
@@ -243,7 +275,7 @@ public sealed class AppState
             };
             foreach (var w in notes ?? []) Result.Notes.Add(w);
             foreach (var w in _engine.Warnings) Result.Notes.Add(w);
-            if (Result is SearchResult found) _verdicts.Apply(found);
+            if (Result is SearchResult found) { ApplyRules(found); _verdicts.Apply(found); }
             await Task.Run(Persist);
             if (Result.PendingVerify != null)
             {
@@ -287,7 +319,7 @@ public sealed class AppState
                 DuplicatesResult d => _engine.VerifyDuplicatesAsync(d, hp, _cts.Token),
                 _ => Task.CompletedTask,
             });
-            if (Result is SearchResult found) _verdicts.Apply(found);
+            if (Result is SearchResult found) { ApplyRules(found); _verdicts.Apply(found); }
             await Task.Run(Persist);
             Phase = JobPhase.Done;
             AddLog("Verifica completata.");

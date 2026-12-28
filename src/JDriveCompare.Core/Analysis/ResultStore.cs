@@ -47,6 +47,7 @@ public sealed class ResultStore(string dir)
         public int DestinationCount { get; set; }
         public List<F> Files { get; set; } = [];
         public List<Row> Rows { get; set; } = [];
+        public List<string>? Apps { get; set; }
         public List<int> Ambiguous { get; set; } = [];
         public List<int[]> Groups { get; set; } = [];
     }
@@ -74,6 +75,7 @@ public sealed class ResultStore(string dir)
                     (d.A, d.B, d.SameSource, d.Synced, d.DestinationCount) = (L(s.Source), L(s.Destination), s.SameSource, s.SyncedPrefix, s.DestinationCount);
                     foreach (var x in s.Rows)
                         d.Rows.Add(new Row(Ix(x.Source), Ix(x.Match), (int)x.Status, x.Similar.Count > 0 ? x.Similar.Select(Ix).ToArray() : null, (int)x.Verdict, x.CopiedTo));
+                    d.Apps = s.AppFolders;
                     d.Ambiguous = s.AmbiguousSources.Select(Ix).ToList();
                     break;
                 case CompareResult c:
@@ -138,6 +140,9 @@ public sealed class ResultStore(string dir)
         {
             var s = new SearchResult { Source = L(d.A), Destination = L(d.B!), When = d.When, SameSource = d.SameSource, DestinationCount = d.DestinationCount };
             s.SetOverlapRules(d.Synced);
+            // salvato da una versione precedente: si ricavano dai file presenti
+            s.AppFolders = d.Apps ?? (s.Source.Source.Id == "gdrive" || s.Source.Source is RcloneSource { RemoteType: "drive" }
+                ? FolderRules.DetectApps(d.Rows.Select(x => new FileEntry { Path = PathUtil.Combine(s.Source.Root, files[x.A].Path) })) : []);
             foreach (var x in d.Rows)
                 s.Rows.Add(new MatchRow { Source = files[x.A], Match = At(x.B), Status = (MatchStatus)x.St, Similar = x.Sim?.Select(i => files[i]).ToList() ?? [], Verdict = (Verdict)x.V, CopiedTo = x.C });
             foreach (var i in d.Ambiguous) { files[i].SamePath = true; s.AmbiguousSources.Add(files[i]); }

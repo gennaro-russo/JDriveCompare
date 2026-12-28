@@ -12,6 +12,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
 {
     /// <summary>Avvisi dell'ultima lettura (cartelle non leggibili ecc.), da mostrare nei risultati.</summary>
     public List<string> Warnings { get; } = [];
+    private List<FileEntry> _unfiltered = [];
     private readonly HashCache? _hashes = cacheDir != null ? new HashCache(cacheDir) : null;
 
     private static bool IsIncremental(IFileSource s) =>
@@ -49,6 +50,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
             int n = await ApplyTakeoutAsync(loc, all, ct);
             if (n > 0) progress?.Report($"Takeout: data di scatto trovata per {n:N0} file.");
         }
+        _unfiltered = all;
         var res = Filter(all, o, applySizeFilter);
         progress?.Report($"{loc.Display}: {res.Count:N0} file considerati ({Format.Bytes(res.Sum(e => e.Size))}).");
         return res;
@@ -109,10 +111,14 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         IProgress<string>? progress, CancellationToken ct)
     {
         var A = await LoadAsync(src, o, true, progress, ct);
+        // i dati delle app si riconoscono dall'elenco intero, prima dei filtri
+        var apps = src.Source.Id == "gdrive" || src.Source is RcloneSource { RemoteType: "drive" }
+            ? FolderRules.DetectApps(_unfiltered.Select(f => new FileEntry { Path = PathUtil.Combine(src.Root, f.Path) })) : [];
         // In destinazione considero tutto, senza filtro dimensione: un file può essere ovunque.
         var B = await LoadAsync(dst, o, false, progress, ct);
         progress?.Report("Confronto in corso…");
         var r = Match(src, dst, A, B, o);
+        r.AppFolders = apps;
         int known = ApplyKnownHashes(r);
         if (known > 0) progress?.Report($"{known:N0} file già verificati in passato e non cambiati: non serve rileggerli.");
         if (o.Verify) r.PendingVerify = PlanSearchVerify(r, A, B, o);

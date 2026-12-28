@@ -1,7 +1,7 @@
 {
- "version": "1.5.1",
- "build": 10,
- "notes": "Google Drive: i file con lo stesso nome nella stessa cartella ora si distinguono e si possono cancellare, copiare e spostare uno per uno.",
+ "version": "1.6.0",
+ "build": 11,
+ "notes": "Scelta per cartella, cartelle protette (i dati delle app restano su Google Drive) e nuova pagina Spazio con la mappa di ciò che occupa ogni drive.",
  "files": [
   {
    "path": "Accessibility.dll",
@@ -20,27 +20,27 @@
   },
   {
    "path": "JDriveCompare.Core.dll",
-   "sha256": "b727a816288896d49566d75e3715906e3bef6ff34cb55f70cfa7fbbac6c61da3",
-   "size": 368640
+   "sha256": "ffb95a6637ca729d56d4f472dc33ff46569315a1b2a5cf1b84e38a1c09c0cff5",
+   "size": 395264
   },
   {
    "path": "JDriveCompare.UI.dll",
-   "sha256": "1dc6c54ee3897ae76f284c21c00d5f215a9f5141e7dfaaab82d68e7970bfd78c",
-   "size": 214016
+   "sha256": "132567fa058c4a64131df4d7fe35e2c33b61ef6b94863dc99e54f4b5e4227e42",
+   "size": 249856
   },
   {
    "path": "JDriveCompare.deps.json",
-   "sha256": "73cf8ca80befdd8b5422133d9f7498f8206323fd38857475de5305ef706e189a",
+   "sha256": "619ba760a15a9c51d86abbc5854a70b296e49eb7f6024d169f23df18ae516814",
    "size": 61194
   },
   {
    "path": "JDriveCompare.dll",
-   "sha256": "3527c6b57ab599cebf1aa834159f1f2a04414b78b953544ad8aae95bf31c6c6f",
+   "sha256": "482263b89228424d8434a1c1ce8f53f5526625b3f8b1496888afc9a7b19f72ad",
    "size": 51712
   },
   {
    "path": "JDriveCompare.exe",
-   "sha256": "adc5799ce9537eb97289c1bb043c66ede627f531f788ed64772fa2b4a1e5d9a6",
+   "sha256": "49cf64106bc9c32fa4320751676786dcbdcd6e0476283dff512abfbfa4589e5c",
    "size": 184320
   },
   {
@@ -50,7 +50,7 @@
   },
   {
    "path": "JDriveCompare.staticwebassets.endpoints.json",
-   "sha256": "b374054c016b14bcea76f57ec3924854d7980443023f789b274036d1e50dbfee",
+   "sha256": "af39e3eff17ea5805dfb77ac5da22a28e2b00542731916bb12e409159487401d",
    "size": 9489
   },
   {
@@ -2100,18 +2100,18 @@
   },
   {
    "path": "wwwroot/_content/JDriveCompare.UI/app.css",
-   "sha256": "602f34568f7a6468bd0232e836dc6be6ee0ee3b9473bb479e1c4acc28f2c993e",
-   "size": 16385
+   "sha256": "abb8716f9f1573d3d69fd29a81c4731998fba8aa3b44a5b1feffbe190d885415",
+   "size": 19352
   },
   {
    "path": "wwwroot/_content/JDriveCompare.UI/app.css.br",
-   "sha256": "fcb12f20d132863ed6b5f94f327aa93efe9ed340028e295eabc7eec0584a45f8",
-   "size": 3392
+   "sha256": "7392fe60f768896d7909acfd907af8330d6dbce5058d30603408f3e68169f3b3",
+   "size": 4003
   },
   {
    "path": "wwwroot/_content/JDriveCompare.UI/app.css.gz",
-   "sha256": "38499183f9b47171cd320d8fabd084eebe8fe90de3c07b3bae75e60e8f483f75",
-   "size": 3939
+   "sha256": "59090d779e54172ad17020b2e7f146ad4a690ea5a845e9ee4b1d7c6760ed2a2d",
+   "size": 4613
   },
   {
    "path": "wwwroot/_framework/blazor.modules.json",

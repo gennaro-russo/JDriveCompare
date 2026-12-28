@@ -6,6 +6,20 @@
 
 <h1>Impostazioni</h1>
 
+@if (S.FolderRules.Count > 0)
+{
+    <section class="card">
+        <h2><span class="ms">lock</span> Cartelle protette</h2>
+        <p class="muted">L'app non copia, non sposta e non cancella ciò che contengono. Si scelgono dai Risultati, in «Scegli per cartella».</p>
+        @foreach (var (k, on) in S.FolderRules.OrderBy(x => x.Key).ToList())
+        {
+            var i = k.IndexOf('|');
+            <div class="account"><span class="ms @(on ? "c-orange" : "")">@(on ? "lock" : "lock_open")</span>
+                <div class="grow"><b class="name">@k[(i + 1)..]</b><small class="muted">@k[..i].Replace("rclone:", "") · @(on ? "protetta" : "liberata da te")</small></div>
+                <button class="btn" disabled="@State.IsBusy" @onclick="() => State.SetProtected(k[..i], k[(i + 1)..], null)">Togli</button></div>
+        }
+    </section>
+}
 @if (Platform.UsesRclone)
 {
     <section class="card">

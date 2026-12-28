@@ -32,7 +32,7 @@ if (mode == "doppioni") await state.StartAsync(JobKind.Doppioni, new Location(sr
 else if (mode == "confronta") await state.StartAsync(JobKind.Confronta, new Location(srcs[0].Source, "Foto"), new Location(srcs[1].Source, "Immagini"), o);
 else
 {
-    await state.StartAsync(JobKind.Cerca, new Location(srcs[0].Source, "Foto"), new Location(srcs[1].Source, ""), new AnalysisOptions { MediaOnly = true, Verify = true });
+    await state.StartAsync(JobKind.Cerca, new Location(srcs[0].Source, "Foto"), new Location(srcs[1].Source, ""), new AnalysisOptions { Verify = true });
     if (Environment.GetEnvironmentVariable("PREVIEW_CONFIRM") != "1") await state.VerifyAsync();
 }
 if (Environment.GetEnvironmentVariable("PREVIEW_KEEPJOB") != "1" && state.Phase == JobPhase.Done) state.Reset();
@@ -63,6 +63,8 @@ sealed class PreviewPlatform(string kind) : IPlatform
         }
         for (int i = 0; i < 6; i++) g.Add($"Foto/2023/IMG_202305{i + 10}_101010.jpg", new byte[3000 + i * 7], 3_000_000 + i * 7000, t.AddYears(-1).AddDays(i));
         for (int i = 0; i < 3; i++) od.Add($"SkyDrive camera roll/2023/05/IMG_202305{i + 10}_101010.jpg", new byte[900 + i], 900_000 + i * 1000, t.AddYears(-1).AddDays(i));
+        for (int i = 0; i < 12; i++) g.Add($"Foto/MiaApp/dati/r{i}.json", new byte[40 + i], 4000 + i, t);
+        g.Add("Foto/MiaApp/foto/IMG_1.jpg", new byte[333], 333000, t);
         od.Add("Immagini/WhatsApp Images/IMG-20230304-WA0001.jpg", new byte[77], 77000, t);
         od.Add("Foto/Battesimo Cristina/IMG_20220911_111111.jpg", new byte[78], 78000, t);
         od.Add("Video/VID_1.mp4", new byte[1234567], 1234567, t);
@@ -91,9 +93,10 @@ sealed class PreviewPlatform(string kind) : IPlatform
     public void SettingsChanged() { }
 }
 
-sealed class MemSource(string id, string name, string hash) : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource
+sealed class MemSource(string id, string name, string hash) : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource, IQuotaSource
 {
     public Task<string?> LinkAsync(string root, FileEntry f, bool folder, CancellationToken ct) => id == "gdrive" ? Task.FromResult<string?>("https://example.com/" + folder) : throw new DriveApiException(404, "x");
+    public async Task<DriveQuota?> QuotaAsync(CancellationToken ct) { await Task.Delay(200, ct); return id == "gdrive" ? new(107374182400, 14000000000, 1750000000, 900000000, 91600000000) : new(1099511627776, 610000000000, 489511627776, 3000000000, null); }
     private bool _ro = id == "gdrive";
     public async Task<bool> IsReadOnlyAsync(CancellationToken ct) { await Task.Delay(100, ct); return _ro; }
     public async Task GrantWriteAsync(CancellationToken ct) { await Task.Delay(700, ct); _ro = false; }

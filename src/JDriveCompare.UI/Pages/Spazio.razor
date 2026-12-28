@@ -1,0 +1,211 @@
+@page "/spazio"
+@implements IDisposable
+@inject AppState State
+@inject IPlatform Platform
+@inject NavigationManager Nav
+@using System.Globalization
+
+<h1>Spazio</h1>
+<p class="muted">Quanto è pieno ogni drive e che cosa lo occupa.</p>
+@if (_err != null) { <p class="note err"><span class="ms">error</span> @_err</p> }
+@if (_loadingDrives) { <p><span class="spinner small"></span> Controllo i drive…</p> }
+
+@foreach (var d in _drives)
+{
+    var q = d.Quota;
+    <section class="card drive @(_cur == d ? "on" : "")">
+        <div class="row wrap gap">
+            <h2 class="grow"><span class="ms">@d.Option.Icon</span> @Name(d)</h2>
+            <button class="btn @(_cur == d ? "" : "primary")" disabled="@(_reading || State.IsBusy)" @onclick="() => Open(d, _cur == d)"><span class="ms">@(_cur == d ? "refresh" : "grid_view")</span> @(_cur == d ? "Rileggi" : "Vedi cosa lo occupa")</button>
+        </div>
+        @if (d.Loading) { <p class="muted"><span class="spinner small"></span> Leggo lo spazio…</p> }
+        else if (q?.Total is { } tot && tot > 0)
+        {
+            var parts = Parts(q);
+            long busy = q.Free is { } fr ? tot - fr : q.Used ?? 0;
+            <p class="hero"><b>@Format.Bytes(busy)</b> di @Format.Bytes(tot) <span class="muted">· liberi @Format.Bytes(Math.Max(0, tot - busy))</span></p>
+            <div class="stack" role="img" aria-label="@string.Join(", ", parts.Select(p => p.Name + " " + Format.Bytes(p.Size)))">
+                @foreach (var p in parts) { <div class="@p.Css" style="width:@Pct(p.Size, tot)" title="@p.Name: @Format.Bytes(p.Size) (@Share(p.Size, tot))"></div> }
+            </div>
+            <div class="legend">@foreach (var p in parts) { <span><i class="@p.Css"></i>@p.Name <b>@Format.Bytes(p.Size)</b></span> }</div>
+            @if (q.Other > 0) { <p class="muted small">Google Foto e Gmail occupano spazio, ma da qui non si vedono file per file: si svuotano dalle loro app.</p> }
+            @if (d.Option.IsOneDrive && q.Trashed > 0) { <p class="muted small">Nel cestino: @Format.Bytes(q.Trashed.Value).</p> }
+        }
+        else { <p class="muted">Il drive non dice quanto spazio usa. Puoi comunque vedere cosa contiene.</p> }
+    </section>
+}
+
+@if (_reading)
+{
+    <section class="card"><p class="row"><span class="spinner"></span> <b>Leggo tutti i file di @Name(_cur!)…</b></p><p class="muted">@_log</p>
+        <button class="btn" @onclick="() => _cts.Cancel()">Annulla</button></section>
+}
+else if (_files != null && _cur != null)
+{
+    <section class="card" id="mappa">
+        <div class="crumbs">
+            <button class="crumb" @onclick="() => Go(string.Empty)"><span class="ms">@_cur.Option.Icon</span> @Name(_cur)</button>
+            @{ var acc = ""; }
+            @foreach (var seg in _path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                acc = PathUtil.Combine(acc, seg);
+                var to = acc;
+                <span class="ms sep">chevron_right</span>
+                <button class="crumb" @onclick="() => Go(to)">@seg</button>
+            }
+        </div>
+        <p class="hero"><b>@Format.Bytes(_total)</b> <span class="muted">in @Format.Count(_items.Sum(i => i.Files)) file</span></p>
+        @if (_tiles.Count == 0) { <p class="muted">Cartella vuota.</p> }
+        <div class="treemap">
+            @foreach (var t in _tiles)
+            {
+                <button class="tm @(t.Item.IsFolder ? "" : "file")" style="left:@N(t.X)%;top:@N(t.Y)%;width:@N(t.W)%;height:@N(t.H)%"
+                        title="@t.Item.Name&#10;@Format.Bytes(t.Item.Size) · @Share(t.Item.Size, _total)&#10;@Format.Count(t.Item.Files) file" @onclick="() => Click(t.Item)">
+                    @if (t.W > 9 && t.H > 13) { <span class="tl">@t.Item.Name</span><span class="ts">@Format.Bytes(t.Item.Size)</span> }
+                </button>
+            }
+        </div>
+        <div class="legend"><span><i class="s1"></i>Cartelle (premi per entrare)</span><span><i class="s0"></i>File, o elementi piccoli messi insieme</span></div>
+        @if (_path.Length > 0 && Others.Any())
+        {
+            <div class="row gap wrap" style="margin-top:12px">
+                @foreach (var o in Others) { <button class="btn" disabled="@State.IsBusy" @onclick="() => Search(o)"><span class="ms">travel_explore</span> Cerca questa cartella su @Name(o)</button> }
+            </div>
+        }
+    </section>
+
+    <section class="card">
+        <h2><span class="ms">bar_chart</span> Contenuto, dal più grande</h2>
+        <div class="list bars">
+            <Virtualize Items="_items" Context="i" ItemSize="46">
+                <div class="bar-row">
+                    <span class="ms">@(i.IsFolder ? "folder" : "draft")</span>
+                    <button class="filelink ellipsis" title="@i.Name" @onclick="() => Click(i)">@i.Name</button>
+                    <div class="bar"><div class="@(i.IsFolder ? "s1" : "s0")" style="width:@Pct(i.Size, _items[0].Size)"></div></div>
+                    <span class="num">@Format.Bytes(i.Size)</span><small class="muted num pc">@Share(i.Size, _total)</small>
+                </div>
+            </Virtualize>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2><span class="ms">category</span> Per tipo di file</h2>
+        @foreach (var t in _types)
+        {
+            <div class="bar-row" title="@Format.Count(t.Files) file">
+                <span class="lab">@t.Name</span>
+                <div class="bar"><div class="s1" style="width:@Pct(t.Size, _types.Max(x => x.Size))"></div></div>
+                <span class="num">@Format.Bytes(t.Size)</span><small class="muted num pc">@Share(t.Size, _total)</small>
+            </div>
+        }
+    </section>
+
+    <section class="card">
+        <h2><span class="ms">weight</span> I file più grandi</h2>
+        <div class="list">
+            @for (int k = 0; k < Math.Min(_big.Count, 50); k++)
+            {
+                var (f, n) = (_big[k], k);
+                <div class="item"><div class="item-main"><div class="item-text">
+                    <button class="filelink ellipsis" title="Anteprima" @onclick="() => _view = (n, _big)">@f.Name</button>
+                    <small class="muted linkrow"><PathLink Loc="Root" File="f" /></small></div><span class="size">@Format.Bytes(f.Size)</span></div></div>
+            }
+        </div>
+    </section>
+}
+@if (_view is { } v && _cur != null)
+{
+    <PreviewModal Index="v.I" Count="v.L.Count" At="i => [(Root, v.L[i])]" OnClose="() => _view = null" />
+}
+
+@code {
+    private sealed class Drive(SourceOption o) { public SourceOption Option => o; public DriveQuota? Quota; public bool Loading = true; }
+    private readonly List<Drive> _drives = [];
+    private bool _loadingDrives = true, _reading;
+    private Drive? _cur;
+    private List<FileEntry>? _files;
+    private string _path = "", _log = "";
+    private string? _err;
+    private long _total;
+    private List<SpaceItem> _items = [];
+    private List<SpaceTile> _tiles = [];
+    private List<SpaceType> _types = [];
+    private List<FileEntry> _big = [];
+    private (int I, List<FileEntry> L)? _view;
+    private CancellationTokenSource _cts = new();
+    private Location Root => new(_cur!.Option.Source, "");
+    private IEnumerable<Drive> Others => _drives.Where(d => d != _cur);
+
+    private static string Name(Drive d) => d.Option.IsOneDrive ? "OneDrive" : d.Option.IsGoogleDrive ? "Google Drive" : d.Option.Source.DisplayName;
+    private static string N(double d) => d.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string Pct(long a, long b) => N(b > 0 ? Math.Clamp(100.0 * a / b, 0, 100) : 0) + "%";
+    private static string Share(long a, long b) => b <= 0 ? "" : a * 1000 < b ? "< 0,1%" : (100.0 * a / b).ToString("0.0", CultureInfo.GetCultureInfo("it-IT")) + "%";
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnChanged;
+        try { _drives.AddRange((await Platform.GetSourcesAsync(default)).Where(s => s.Source is IQuotaSource && s.Source.IsRemote).Select(s => new Drive(s))); }
+        catch (Exception ex) { _err = ex.Message; }
+        _loadingDrives = false;
+        if (_err == null && _drives.Count == 0) _err = "Nessun drive collegato: controlla le Impostazioni.";
+        StateHasChanged();
+        await Task.WhenAll(_drives.Select(async d =>
+        {
+            try { d.Quota = await Task.Run(() => ((IQuotaSource)d.Option.Source).QuotaAsync(default)); } catch (Exception) { }
+            d.Loading = false;
+            await InvokeAsync(StateHasChanged);
+        }));
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+    public void Dispose() { State.Changed -= OnChanged; _cts.Cancel(); }
+
+    private static List<(string Name, long Size, string Css)> Parts(DriveQuota q)
+    {
+        long busy = q.Free is { } f ? q.Total!.Value - f : q.Used ?? 0, other = q.Other ?? 0;
+        // Google conta il cestino e le altre app nella stessa quota; per OneDrive non è detto, quindi il cestino si scrive a parte
+        long trash = q.Other != null ? q.Trashed ?? 0 : 0;
+        var l = new List<(string, long, string)> { ("File", Math.Max(0, busy - other - trash), "s1") };
+        if (other > 0) l.Add(("Google Foto e Gmail", other, "s2"));
+        if (trash > 0) l.Add(("Cestino", trash, "s3"));
+        return l;
+    }
+
+    private async Task Open(Drive d, bool reread)
+    {
+        (_cur, _files, _err, _reading, _log) = (d, null, null, true, "");
+        _cts = new();
+        try
+        {
+            _files = await State.SpaceListAsync(d.Option.Source, reread, new Progress<string>(s => { _log = s; InvokeAsync(StateHasChanged); }), _cts.Token);
+            Go("");
+        }
+        catch (OperationCanceledException) { _cur = null; }
+        catch (Exception ex) { _err = "Non riesco a leggere " + Name(d) + ": " + ex.Message; }
+        _reading = false;
+    }
+
+    private void Go(string path)
+    {
+        _path = path;
+        var inside = _files!.Where(f => PathUtil.RelativeTo(f.Path, path) is { Length: > 0 }).ToList();
+        _items = SpaceMap.Children(inside, path);
+        _total = _items.Sum(i => i.Size);
+        _tiles = SpaceMap.Layout(_items);
+        _types = SpaceMap.Types(inside);
+        _big = inside.OrderByDescending(f => f.Size).Take(200).ToList();
+    }
+
+    private void Click(SpaceItem i)
+    {
+        if (i.IsFolder) Go(i.Path);
+        else if (i.File != null) _view = (0, [i.File]);
+    }
+
+    private void Search(Drive o)
+    {
+        State.Reset();
+        State.Repeat = new SavedJob { Kind = "Cerca", AId = _cur!.Option.Id, AName = _cur.Option.Source.DisplayName, APath = _path, BId = o.Option.Id, BName = o.Option.Source.DisplayName, Verify = true };
+        Nav.NavigateTo("analisi/cerca");
+    }
+}

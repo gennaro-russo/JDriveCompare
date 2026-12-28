@@ -61,6 +61,14 @@ public interface IFileDeleter
     Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, Action<FileEntry> confirmed, CancellationToken ct);
 }
 
+/// <summary>Spazio di un drive. Other = ciò che occupa la quota senza essere un file (Google Foto e Gmail).</summary>
+public sealed record DriveQuota(long? Total, long? Used, long? Free, long? Trashed, long? Other);
+
+public interface IQuotaSource
+{
+    Task<DriveQuota?> QuotaAsync(CancellationToken ct);
+}
+
 /// <summary>Sorgente che sa distinguere i file dall'identificativo, anche quando hanno lo stesso percorso.</summary>
 public interface IByIdSource
 {

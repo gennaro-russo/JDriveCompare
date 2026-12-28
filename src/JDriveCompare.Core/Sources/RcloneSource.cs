@@ -23,7 +23,7 @@ public sealed record RcloneRemote(string Name, string Type)
 /// Sorgente basata su rclone (Windows). remote = nome del remote configurato (es. "gdrive"),
 /// oppure null per una cartella locale del PC.
 /// </summary>
-public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource, IByIdSource
+public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource, ILinkSource, IByIdSource, IQuotaSource
 {
     // su Google Drive due file possono avere lo stesso nome nella stessa cartella: rclone non li distingue, l'API sì
     private GoogleDriveSource? Google => Previews as GoogleDriveSource;
@@ -56,12 +56,16 @@ public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFil
         return ParseLsjson("[" + o + "]").FirstOrDefault();
     }
 
-    public async Task<long?> FreeSpaceAsync(CancellationToken ct)
+    public async Task<long?> FreeSpaceAsync(CancellationToken ct) => (await QuotaAsync(ct))?.Free;
+
+    public async Task<DriveQuota?> QuotaAsync(CancellationToken ct)
     {
+        if (_remote == null) return null;
         try
         {
             using var d = JsonDocument.Parse(await _rc.RunAsync(["about", _remote + ":", "--json"], ct));
-            return d.RootElement.TryGetProperty("free", out var f) && f.ValueKind == JsonValueKind.Number ? f.GetInt64() : null;
+            long? N(string n) => d.RootElement.TryGetProperty(n, out var f) && f.ValueKind == JsonValueKind.Number ? f.GetInt64() : null;
+            return new(N("total"), N("used"), N("free"), N("trashed"), N("other"));
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException) { return null; }
     }

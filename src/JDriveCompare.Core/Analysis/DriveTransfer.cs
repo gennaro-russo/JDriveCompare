@@ -69,6 +69,7 @@ public static class DriveTransfer
             string? why = null;
             try
             {
+                if (r.IsProtected(f)) { why = "è in una cartella protetta"; return; }
                 if (SafeDelete.Locate(src, f, byId) is not { } now || !SafeDelete.Same(now, f)) { why = "nel frattempo è cambiato o non c'è più"; return; }
                 if (new DriveInfo(Path.GetFullPath(tempDir)).AvailableFreeSpace < f.Size + (1L << 30)) { why = "poco spazio libero sul PC per la copia temporanea"; return; }
                 await Net0(t => fetch.DownloadAsync(r.Source.Root, f, tmp, t), "la copia");

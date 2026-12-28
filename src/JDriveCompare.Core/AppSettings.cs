@@ -34,6 +34,8 @@ public sealed class AppSettings
     public string Theme { get; set; } = "auto"; // auto, chiaro, scuro
     /// <summary>Cartelle da non leggere mai (a qualunque livello).</summary>
     public List<string> ExcludedFolders { get; set; } = [.. Sources.ListContext.DefaultExcludedFolders];
+    /// <summary>Cartelle protette (true) o liberate dall'utente (false). Chiave: sorgente|percorso.</summary>
+    public Dictionary<string, bool> FolderRules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> RecentPaths { get; set; } = [];
     public List<SavedJob> Jobs { get; set; } = [];
 

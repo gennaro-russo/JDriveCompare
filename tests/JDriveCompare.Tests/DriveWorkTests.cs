@@ -285,6 +285,50 @@ public class DriveWorkTests
         Assert.Equal((61.0, 1080), (v.Duration!.Value.TotalSeconds, v.Height)); Assert.Contains("cdn.example-/t", auth);
     }
 
+    [Fact]
+    public async Task ProtectedFolders_AppsDetected_AndNeverTouched()
+    {
+        FileEntry F(string p) => new() { Path = p, Size = 1 };
+        Assert.Equal(["App/Una", "Due"], FolderRules.DetectApps([F("App/Una/dati/1.json"), F("App/Una/a.jpg"), F("App/foto1.jpg"), F("App/foto2.jpg"), F("App/foto3.jpg"), F("Due/x.db"),
+            F("Takeout/Foto/a.jpg"), F("Takeout/Foto/a.jpg.json"), F("Mie/b.jpg"), F("Mie/b.jpg.supplemental-metadata.json"), F("Doc/a.pdf"), F("Doc/b.pdf"), F("Doc/c.json")]));
+        var rules = new Dictionary<string, bool>();
+        bool P(string p) => FolderRules.IsProtected(rules, "g", ["App/Una"], p);
+        Assert.True(P("App/Una/dati")); Assert.False(P("App")); Assert.False(P("App/Una2"));
+        FolderRules.Set(rules, "g", "App/Una", false); Assert.False(P("App/Una/dati"));
+        FolderRules.Set(rules, "g", "App", true); Assert.True(P("App/Una/dati")); Assert.Single(rules);
+        Assert.False(FolderRules.IsProtected(rules, "o", [], "App"));
+
+        var (g, o) = Two();
+        var r = await Search(g, o);
+        r.IsProtected = f => f.Path.StartsWith("Foto/");
+        Assert.Empty(r.Deletable(false)); Assert.Empty(r.ToReview);
+        Assert.Equal("Doc/nota.txt", r.Transferable(true).Single().Source.Path);
+        // anche se qualcuno passa le righe a mano
+        var all = r.Rows.ToList();
+        var d = await SafeDelete.RunAsync(r, all, null, null, null, null, default);
+        var t = await DriveTransfer.RunAsync(r, all, new TransferOptions { Move = true, Target = new TargetChoice { Name = "B" } }, _t + "/tmp", _t + "/log", null, null, null, default);
+        Assert.Equal((0, 1, 3), (d.Deleted.Count, t.Removed, g.F.Count));
+    }
+
+    [Fact]
+    public void SpaceMap_AreasMatchSizes()
+    {
+        FileEntry F(string p, long s) => new() { Path = p, Size = s };
+        var files = new[] { F("A/x/1.mp4", 500), F("A/2.jpg", 100), F("B/3.pdf", 300), F("4.zip", 90), F("5.boh", 10) }.Concat(Enumerable.Range(0, 60).Select(i => F($"C{i}/a.txt", 1))).ToList();
+        var top = SpaceMap.Children(files, "");
+        Assert.Equal(["A", "B", "4.zip", "5.boh"], top.Take(4).Select(x => x.Name));
+        Assert.Equal((600L, 2), (top[0].Size, top[0].Files));
+        Assert.Equal(["x", "2.jpg"], SpaceMap.Children(files, "A").Select(x => x.Name));
+        var tiles = SpaceMap.Layout(top);
+        Assert.True(tiles[^1].Item.Other); Assert.Equal(1060, tiles.Sum(t => t.Item.Size));
+        Assert.Equal(10000, tiles.Sum(t => t.W * t.H), 3);
+        Assert.All(tiles, t => { Assert.Equal(t.Item.Size / 1060.0 * 10000, t.W * t.H, 3); Assert.InRange(t.X + t.W, 0, 100.001); Assert.InRange(t.Y + t.H, 0, 100.001); });
+        foreach (var a in tiles) foreach (var b in tiles.Where(b => b != a))
+            Assert.False(a.X + a.W > b.X + 1e-6 && b.X + b.W > a.X + 1e-6 && a.Y + a.H > b.Y + 1e-6 && b.Y + b.H > a.Y + 1e-6);
+        Assert.Empty(SpaceMap.Layout([]));
+        Assert.Equal(["Video", "Documenti", "Foto", "Archivi", "Altro"], SpaceMap.Types(files).Select(x => x.Name));
+    }
+
     /// <summary>Google Drive: due file con lo stesso nome nella stessa cartella, più uno diverso con lo stesso nome.</summary>
     [Fact]
     public async Task SameNameInSameFolder_IsHandledById()

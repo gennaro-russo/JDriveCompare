@@ -1,0 +1,80 @@
+@typeparam T where T : class
+@* Albero delle cartelle: una spunta sceglie tutto quello che c'è dentro *@
+<div class="list tree">
+    @foreach (var (n, depth) in Lines())
+    {
+        var got = n.All.Count(Selected.Contains);
+        var locked = IsLocked?.Invoke(n.Path) == true;
+        <div class="tree-row @(Current == n.Path ? "on" : "")" style="padding-left:@(depth * 20 + 6)px">
+            <button class="btn icon flat small-ic" style="@(n.Kids.Count == 0 ? "visibility:hidden" : "")" title="@(_open.Contains(n.Path) ? "Chiudi" : "Apri")" @onclick="() => { if (!_open.Remove(n.Path)) _open.Add(n.Path); }"><span class="ms">@(_open.Contains(n.Path) ? "expand_more" : "chevron_right")</span></button>
+            <button class="btn icon flat small-ic" role="checkbox" aria-checked="@(got == 0 ? "false" : got == n.All.Count ? "true" : "mixed")" disabled="@locked" title="@(got == n.All.Count ? "Deseleziona la cartella" : "Seleziona la cartella")" @onclick="() => Toggle(n, got)">
+                <span class="ms @(got > 0 ? "c-blue" : "")">@(got == 0 ? "check_box_outline_blank" : got == n.All.Count ? "check_box" : "indeterminate_check_box")</span></button>
+            <button class="filelink ellipsis grow" title="Mostra solo questa cartella" @onclick="() => OnOpen.InvokeAsync(Current == n.Path ? null : n.Path)">@n.Name</button>
+            <small class="muted nowrap">@(got > 0 && got < n.All.Count ? $"{Format.Count(got)} di " : "")@Format.Count(n.All.Count) · @Format.Bytes(n.Size)</small>
+            @if (IsLocked != null)
+            {
+                <button class="btn icon flat small-ic" title="@(locked ? "Protetta: non si copia, non si sposta, non si cancella. Premi per liberarla" : "Proteggi questa cartella")" @onclick="() => OnLock.InvokeAsync((n.Path, !locked))"><span class="ms @(locked ? "c-orange" : "faint")">@(locked ? "lock" : "lock_open")</span></button>
+            }
+        </div>
+    }
+</div>
+@code {
+    private sealed class Node(string name, string path)
+    {
+        public string Name => name; public string Path => path;
+        public List<T> All = []; public long Size; public Dictionary<string, Node> Kids = new();
+    }
+
+    [Parameter, EditorRequired] public IReadOnlyList<T> Items { get; set; } = [];
+    [Parameter, EditorRequired] public Func<T, FileEntry> FileOf { get; set; } = null!;
+    [Parameter, EditorRequired] public HashSet<T> Selected { get; set; } = [];
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public string? Current { get; set; }
+    [Parameter] public EventCallback<string?> OnOpen { get; set; }
+    [Parameter] public Func<string, bool>? IsLocked { get; set; }
+    [Parameter] public EventCallback<(string Path, bool Lock)> OnLock { get; set; }
+
+    private Node _root = new("", "");
+    private readonly HashSet<string> _open = [];
+    private (int, long, T?, T?) _seen;
+
+    protected override void OnParametersSet()
+    {
+        // l'elenco viene ricreato a ogni disegno: si rifà l'albero solo se è cambiato davvero
+        var key = (Items.Count, Items.Sum(i => FileOf(i).Size), Items.FirstOrDefault(), Items.LastOrDefault());
+        if (_seen.Equals(key)) return;
+        _seen = key;
+        _root = new("", "");
+        foreach (var i in Items)
+        {
+            var f = FileOf(i);
+            var at = _root;
+            Add(at);
+            foreach (var seg in PathUtil.Parent(f.Path).Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!at.Kids.TryGetValue(seg, out var k)) at.Kids[seg] = k = new(seg, PathUtil.Combine(at.Path, seg));
+                Add(at = k);
+            }
+            void Add(Node n) { n.All.Add(i); n.Size += f.Size; }
+        }
+    }
+
+    private IEnumerable<(Node, int)> Lines()
+    {
+        var st = new Stack<(Node N, int D)>();
+        void Push(Node n, int d) { foreach (var k in n.Kids.Values.OrderByDescending(k => k.Name, StringComparer.CurrentCultureIgnoreCase)) st.Push((k, d)); }
+        Push(_root, 0);
+        while (st.TryPop(out var x))
+        {
+            yield return x;
+            if (_open.Contains(x.N.Path)) Push(x.N, x.D + 1);
+        }
+    }
+
+    private Task Toggle(Node n, int got)
+    {
+        if (got == n.All.Count) Selected.ExceptWith(n.All);
+        else Selected.UnionWith(IsLocked == null ? n.All : n.All.Where(i => !IsLocked(PathUtil.Parent(FileOf(i).Path))));
+        return Changed.InvokeAsync();
+    }
+}

@@ -86,33 +86,54 @@ else
                 }
             </section>
             _sel.IntersectWith(s.Rows);
-            var scope = _sel.Count > 0 ? _sel : s.Rows.Where(x => Match(x.Source.Path, x.Match?.Path)).ToHashSet();
+            var scope = _sel.Count > 0 ? _sel : s.Rows.Where(x => InFolder(x) && Match(x.Source.Path, x.Match?.Path)).ToHashSet();
+            var locked = s.Rows.Where(x => s.IsProtected(x.Source)).ToList();
+            @if (locked.Count > 0)
+            {
+                <p class="note"><span class="ms">lock</span> <span><b>@Format.Count(locked.Count) file protetti</b> (@Format.Bytes(locked.Sum(x => x.Source.Size))): l'app non li copia, non li sposta e non li cancella. Sono nelle cartelle con il lucchetto, qui sotto in «Scegli per cartella».</span></p>
+            }
             @if (_sel.Count > 0)
             {
                 var safe = s.Deletable(false).Concat(s.ConfirmedSame).Count(_sel.Contains);
                 <div class="note sel"><span class="ms">check_box</span><div class="grow"><b>@Format.Count(_sel.Count) file scelti</b> (@Format.Bytes(_sel.Sum(x => x.Source.Size)))
                     @{
-                        var twin = _sel.Count(x => s.IsAmbiguous(x.Source));
-                        var inside = _sel.Count(x => !s.IsAmbiguous(x.Source) && x.Status == MatchStatus.IdenticalHash && s.OnlyInside(x));
-                        var none = _sel.Count - safe - twin - inside;
+                        var prot = _sel.Count(x => s.IsProtected(x.Source));
+                        var twin = _sel.Count(x => !s.IsProtected(x.Source) && s.IsAmbiguous(x.Source));
+                        var inside = _sel.Count(x => !s.IsProtected(x.Source) && !s.IsAmbiguous(x.Source) && x.Status == MatchStatus.IdenticalHash && s.OnlyInside(x));
+                        var none = _sel.Count - safe - twin - inside - prot;
                     }
+                    @if (prot > 0) { <br /><small class="muted">@Format.Count(prot) sono in una cartella protetta: l'app non li tocca.</small> }
                     @if (twin > 0) { <br /><small class="muted">@Format.Count(twin) hanno lo stesso nome di un altro file nella stessa cartella e non so distinguerli: l'app non li tocca.</small> }
                     @if (inside > 0) { <br /><small class="muted">@Format.Count(inside) hanno la copia solo dentro la cartella che stai controllando: per questi usa Trova doppioni.</small> }
                     @if (none > 0) { <br /><small class="muted">@Format.Count(none) non hanno una copia verificata: si possono copiare o spostare, non cancellare.</small> }</div>
                     <button class="btn" @onclick="() => _sel.Clear()">Deseleziona</button></div>
             }
-            <DeletePanel Result="s" Rows="s.Deletable(false).Where(scope.Contains).ToList()" Filter="@_q" Selected="_sel.Count" />
+            <DeletePanel Result="s" Rows="s.Deletable(false).Where(scope.Contains).ToList()" Filter="@(_q + (_folder != null ? " in " + _folder : ""))" Selected="_sel.Count" />
             @if (s.ConfirmedSame.Any(scope.Contains))
             {
                 <DeletePanel Result="s" Rows="s.ConfirmedSame.Where(scope.Contains).ToList()" Filter="@_q" Selected="_sel.Count" Confirmed="true" />
             }
-            <TransferPanel Result="s" Rows="scope.ToList()" Filter="@_q" Explicit="@(_sel.Count > 0)" />
+            <TransferPanel Result="s" Rows="scope.ToList()" Filter="@(_q + _folder)" Explicit="@(_sel.Count > 0)" />
             <Toolbar @bind-Query="_q" OnExport="Export" Extra='[("Cancellabili (.txt)", "cancellabili"), ("Mancanti (.txt)", "mancanti")]' />
-            var rows = s.Rows.Where(x => (_filterS == null || x.Status == _filterS) && Match(x.Source.Path, x.Match?.Path))
+            var picked = s.Rows.Where(x => (_filterS == null || x.Status == _filterS) && Match(x.Source.Path, x.Match?.Path)).ToList();
+            <details class="card" open="@_tree">
+                <summary @onclick="() => _tree = !_tree" @onclick:preventDefault="true"><b>Scegli per cartella</b></summary>
+                @if (_tree)
+                {
+                    <p class="muted small">La spunta sceglie tutto ciò che c'è dentro. Il nome mostra solo quella cartella. Il lucchetto la protegge: l'app non copia, non sposta e non cancella ciò che contiene.</p>
+                    <FolderTree T="MatchRow" Items="picked" FileOf="x => x.Source" Selected="_sel" Changed="StateHasChanged" Current="@_folder" OnOpen="p => _folder = p"
+                                IsLocked="p => State.IsProtected(s.Source.Source, s.AppFolders, PathUtil.Combine(s.Source.Root, p))" OnLock="x => Lock(s, x.Path, x.Lock)" />
+                }
+            </details>
+            @if (_folder != null)
+            {
+                <p class="chips"><span class="chip"><span class="ms">folder</span>@_folder <button class="btn icon flat small-ic" title="Mostra tutte le cartelle" @onclick="() => _folder = null"><span class="ms">close</span></button></span></p>
+            }
+            var rows = s.Rows.Where(x => InFolder(x) && (_filterS == null || x.Status == _filterS) && Match(x.Source.Path, x.Match?.Path))
                 .OrderBy(x => x.Status).ThenByDescending(x => x.Source.Size).ToList();
             bool all = rows.Count > 0 && rows.All(_sel.Contains);
             <label class="pick-all"><input type="checkbox" checked="@all" @onchange="e => { if ((bool)e.Value!) _sel.UnionWith(rows); else _sel.ExceptWith(rows); }" />
-                <span>Scegli tutti i @Format.Count(rows.Count) file@(_filterS != null || _q.Length > 0 ? " filtrati" : "")</span></label>
+                <span>Scegli tutti i @Format.Count(rows.Count) file@(_filterS != null || _q.Length > 0 || _folder != null ? " filtrati" : "")</span></label>
             <div class="list">
                 <Virtualize Items="rows" Context="x" ItemSize="74">
                     <div class="item">
@@ -121,7 +142,7 @@ else
                             <span class="dot @StatusInfo.Css(x.Status)" title="@StatusInfo.Title(x.Status)"></span>
                             <div class="item-text">
                                 <button class="filelink ellipsis" title="Anteprima" @onclick="() => Preview(rows.IndexOf(x), rows.Count, i => Pair(s, rows[i]))">@x.Source.Name</button>
-                                <small class="muted linkrow"><PathLink Loc="s.Source" File="x.Source" /><span>· @Format.Date(x.Source.Date)@(x.Source.SamePath ? " · stesso nome di un altro file" : "")</span></small>
+                                <small class="muted linkrow"><PathLink Loc="s.Source" File="x.Source" /><span>· @Format.Date(x.Source.Date)@(x.Source.SamePath ? " · stesso nome di un altro file" : "")@(s.IsProtected(x.Source) ? " · protetto" : "")</span></small>
                                 @if (x.CopiedTo != null)
                                 {
                                     <small class="match linkrow"><span class="ms">cloud_done</span><PathLink Loc="new Location(s.Destination.Source, string.Empty)" File="new FileEntry { Path = x.CopiedTo }" Text="@("copiato in " + x.CopiedTo)" /></small>
@@ -224,6 +245,14 @@ else
     public void Dispose() => State.Changed -= OnChanged;
 
     private readonly HashSet<MatchRow> _sel = [];
+    private bool _tree;
+    private string? _folder;
+    private bool InFolder(MatchRow x) => _folder == null || PathUtil.RelativeTo(x.Source.Path, _folder) != null;
+    private void Lock(SearchResult s, string path, bool on)
+    {
+        State.SetProtected(s.Source.Source.Id, PathUtil.Combine(s.Source.Root, path), on);
+        if (on) _sel.RemoveWhere(x => s.IsProtected(x.Source));
+    }
     private MatchStatus? _filterS;
     private CompareStatus? _filterC;
     private string _q = "";

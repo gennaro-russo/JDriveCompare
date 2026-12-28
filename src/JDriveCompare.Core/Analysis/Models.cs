@@ -143,6 +143,10 @@ public sealed class SearchResult : AnalysisResult
         InSource = inside == null ? _ => false : b => PathUtil.RelativeTo(PathUtil.Combine(Destination.Root, b.Path), inside) != null;
     }
     internal string? SyncedPrefix { get; private set; }
+    /// <summary>Cartelle della sorgente con i dati di un'app, riconosciute durante l'analisi (percorsi dalla radice del drive).</summary>
+    public List<string> AppFolders { get; set; } = [];
+    /// <summary>File in una cartella protetta: non si copia, non si sposta, non si cancella.</summary>
+    public Func<FileEntry, bool> IsProtected { get; set; } = _ => false;
     /// <summary>Stesso percorso di un altro file, e la sorgente non sa distinguerli: non si tocca.</summary>
     public bool IsAmbiguous(FileEntry f) => AmbiguousSources.Contains(f) && !(Source.Source is IByIdSource { ById: true } && !string.IsNullOrEmpty(f.Id));
     /// <summary>La copia trovata sta dentro la cartella che si sta controllando.</summary>
@@ -154,14 +158,14 @@ public sealed class SearchResult : AnalysisResult
 
     public IEnumerable<MatchRow> Deletable(bool acceptUnverified) => Rows.Where(r =>
         (r.Status == MatchStatus.IdenticalHash || (acceptUnverified && r.Status == MatchStatus.NameSizeDate))
-        && r.Source.Size > 0 && r.Match != null && !InSource(r.Match) && !IsAmbiguous(r.Source));
+        && r.Source.Size > 0 && !IsProtected(r.Source) && r.Match != null && !InSource(r.Match) && !IsAmbiguous(r.Source));
 
     public IEnumerable<MatchRow> ToCopy => Rows.Where(r => r.Status is MatchStatus.Missing or MatchStatus.ContentDifferent
-        && r.CopiedTo == null && r.Verdict != Verdict.Same);
+        && r.CopiedTo == null && r.Verdict != Verdict.Same && !IsProtected(r.Source));
 
     /// <summary>Si può copiare se l'utente lo sceglie di persona, qualunque sia l'esito del confronto.</summary>
     public bool CanTransfer(MatchRow r) => Usable(r);
-    private bool Usable(MatchRow r) => r.Source.Size > 0 && r.CopiedTo == null && !IsAmbiguous(r.Source);
+    private bool Usable(MatchRow r) => r.Source.Size > 0 && r.CopiedTo == null && !IsAmbiguous(r.Source) && !IsProtected(r.Source);
 
     /// <summary>File con un possibile gemello, ancora da guardare uno a uno.</summary>
     public IEnumerable<MatchRow> ToReview => Rows.Where(r => r.Status != MatchStatus.IdenticalHash && r.Verdict == Verdict.None && r.Similar.Count > 0 && Usable(r));
