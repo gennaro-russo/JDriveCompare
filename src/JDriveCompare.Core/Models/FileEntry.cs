@@ -12,6 +12,8 @@ public sealed class FileEntry
     /// <summary>Data di scatto (Google Takeout), se nota.</summary>
     public DateTimeOffset? Taken { get; set; }
     public DateTimeOffset? Date => Taken ?? ModTime;
+    /// <summary>Data di scatto letta da OneDrive (EXIF). Non entra nei confronti: serve a riordinare e a trovare foto simili.</summary>
+    public DateTimeOffset? PhotoTaken { get; init; }
     /// <summary>Hash noti: tipo minuscolo (md5, quickxor, sha1) → valore esadecimale minuscolo.</summary>
     public Dictionary<string, string> Hashes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Identificativo nel servizio (id OneDrive/Google), serve per scaricare.</summary>

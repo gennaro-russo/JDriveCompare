@@ -1,7 +1,7 @@
 {
- "version": "1.3.1",
- "build": 7,
- "notes": "Cancellazione dal telefono: controlla ogni file, riapre il collegamento quando il telefono smette di rispondere e dice con precisione cosa è stato cancellato.",
+ "version": "1.4.0",
+ "build": 8,
+ "notes": "Le analisi restano salvate. Da Google Drive puoi cancellare gli identici, copiare o spostare su OneDrive i mancanti e confrontare i simili uno a uno. Nuova pagina Riordina: foto e video di OneDrive in Anno/Mese, con annullamento.",
  "files": [
   {
    "path": "Accessibility.dll",
@@ -20,27 +20,27 @@
   },
   {
    "path": "JDriveCompare.Core.dll",
-   "sha256": "527bea6ed66a0950895223887d1d3984f4a148fb87a1cfdf852662eb17ee048e",
-   "size": 238592
+   "sha256": "5bb43dbd0a33f098ab743e29cbadad6594729e82b8d2a9df0707f39ade4dcf51",
+   "size": 351744
   },
   {
    "path": "JDriveCompare.UI.dll",
-   "sha256": "02b9368ecf9502256d662bf45ab8e9169f9b17473454a4eaf7bb4fc836dba7fd",
-   "size": 131584
+   "sha256": "0686fbb20e366093e3b6ededa44b28c72483c91ee2f575884acc499bb88ec509",
+   "size": 188416
   },
   {
    "path": "JDriveCompare.deps.json",
-   "sha256": "8044e0808728ba6aca264c2d0929e955d9a87dc18e1b6f4b5aecc4c575bf7735",
+   "sha256": "ea4abaa95a73ebd71211239d495b942dce6ac462df575b5d7c78c015756b3224",
    "size": 61194
   },
   {
    "path": "JDriveCompare.dll",
-   "sha256": "4ddc17c66ebdabe57f4714ccc55dc3bfc285407e6b405ee61c344a5007be200b",
-   "size": 50688
+   "sha256": "c184aa06b76b4a78560a1d3ee35b3de3806334652bebab287173b934e3307d92",
+   "size": 51712
   },
   {
    "path": "JDriveCompare.exe",
-   "sha256": "b3cf8f52662d3abeb2a8309ea23e2b02b5ccd7e2b8d9d1b805f24a0cc0c1d013",
+   "sha256": "5d83f5a65ebfb295a105f87a7590f56c2456e9768ffd315b2b79304df0cbfeca",
    "size": 184320
   },
   {
@@ -50,7 +50,7 @@
   },
   {
    "path": "JDriveCompare.staticwebassets.endpoints.json",
-   "sha256": "f2371d92b80e4218b3c3325f94d12c9d4f9ddd7f5c380e425ae25581df5b30e4",
+   "sha256": "513bcd6f7f5c3e9ec2d69fe010d3427bf58580d5b0565366ab802a81d93d911d",
    "size": 9489
   },
   {
@@ -2100,18 +2100,18 @@
   },
   {
    "path": "wwwroot/_content/JDriveCompare.UI/app.css",
-   "sha256": "31d766be59e6fd4b0ed01234b39036b42ac4fb76f9066139762f44e91b939f51",
-   "size": 13344
+   "sha256": "e52956c5f266109715194a13da52a17a3d83a9675ad780e91112595bd18d71bc",
+   "size": 14665
   },
   {
    "path": "wwwroot/_content/JDriveCompare.UI/app.css.br",
-   "sha256": "454c11afcc76878394e8068084d57a660b82fdfa8d75db02c3c774713856deea",
-   "size": 2831
+   "sha256": "af2aef7855fa6b879c5a7ef55f7de735777d5c90480ed7f9217e2347576076e0",
+   "size": 3078
   },
   {
    "path": "wwwroot/_content/JDriveCompare.UI/app.css.gz",
-   "sha256": "b1ce4a7dc13301839313959af670e7731f950d552b480e31b4eb5f29fb355cc1",
-   "size": 3300
+   "sha256": "1d1119539c8af87ad3451f5899ae9e5f478d36e523024caed042490c93e7f056",
+   "size": 3586
   },
   {
    "path": "wwwroot/_framework/blazor.modules.json",

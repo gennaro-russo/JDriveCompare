@@ -1,0 +1,8 @@
+@if (P is { } p)
+{
+    var pct = p.BytesTotal > 0 ? 100.0 * p.BytesDone / p.BytesTotal : 0;
+    <div class="progress"><div style="width:@(pct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))%"></div></div>
+    <p class="muted">@Format.Count(p.FilesDone) di @Format.Count(p.FilesTotal) file · @Format.Bytes(p.BytesDone) di @Format.Bytes(p.BytesTotal)</p>
+    @if (p.Current != null) { <p class="muted ellipsis">@p.Current</p> }
+}
+@code { [Parameter] public HashProgress? P { get; set; } }

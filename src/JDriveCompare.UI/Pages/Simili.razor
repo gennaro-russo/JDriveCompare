@@ -1,0 +1,134 @@
+@page "/simili"
+@implements IDisposable
+@inject AppState State
+@inject IPlatform Platform
+
+<h1>Confronta i simili</h1>
+@if (State.Result is not SearchResult r)
+{
+    <section class="card"><p>Apri prima un'analisi «Cerca» dai <a href="risultati">Risultati</a>.</p></section>
+}
+else if (_cur is not { } row)
+{
+    <section class="card ok">
+        <p class="row"><span class="ms c-green">check_circle</span> <b>Nessun altro file da confrontare.</b></p>
+        <p>Stessa foto: @Format.Count(r.ConfirmedSame.Count()) · Diverse, da copiare: @Format.Count(r.Rows.Count(x => x.Verdict == Verdict.Different))</p>
+        <a class="btn primary" href="risultati"><span class="ms">fact_check</span> Torna ai risultati</a>
+    </section>
+    @if (_history.Count > 0) { <button class="btn" @onclick="Undo"><span class="ms">undo</span> Annulla l'ultima risposta</button> }
+}
+else
+{
+    var cand = row.Similar[_ci];
+    <p class="muted">Ne restano @Format.Count(_queue.Count + 1). Le risposte si salvano subito: puoi fermarti e riprendere quando vuoi.</p>
+    <div class="pair">
+        @Side("Su " + r.Source.Source.DisplayName, row.Source, _pa, _la, null)
+        @Side("Su " + r.Destination.Source.DisplayName, cand, _pb, _lb, row.Source)
+    </div>
+    @if (row.Similar.Count > 1)
+    {
+        <div class="row gap wrap center">
+            <button class="btn" disabled="@(_ci == 0)" @onclick="() => Candidate(_ci - 1)"><span class="ms">chevron_left</span></button>
+            <span class="muted">Possibile copia @(_ci + 1) di @row.Similar.Count</span>
+            <button class="btn" disabled="@(_ci == row.Similar.Count - 1)" @onclick="() => Candidate(_ci + 1)"><span class="ms">chevron_right</span></button>
+        </div>
+    }
+    <div class="verdicts">
+        <button class="btn primary big" @onclick="() => Answer(Verdict.Same)"><span class="ms">done_all</span> È la stessa</button>
+        <button class="btn big" @onclick="() => Answer(Verdict.Different)"><span class="ms">call_split</span> Sono diverse</button>
+        <button class="btn big flat" @onclick="() => Answer(Verdict.None)">Salta</button>
+    </div>
+    <p class="muted small"><b>È la stessa</b>: potrai cancellarla da @r.Source.Source.DisplayName, a parte e con conferma. <b>Sono diverse</b>: entra tra i file da copiare. Rispondere non sposta e non cancella nulla.</p>
+    @if (_history.Count > 0) { <button class="btn flat" @onclick="Undo"><span class="ms">undo</span> Annulla l'ultima risposta</button> }
+}
+
+@code {
+    private Queue<MatchRow> _queue = new();
+    private MatchRow? _cur;
+    private int _ci;
+    private FilePreview? _pa, _pb;
+    private bool _la, _lb;
+    private readonly Stack<MatchRow> _history = new();
+    private CancellationTokenSource _cts = new();
+
+    protected override void OnInitialized()
+    {
+        if (State.Result is not SearchResult r) return;
+        // prima foto e video, poi i file più grandi
+        _queue = new(r.ToReview.OrderBy(x => MediaTypes.Extensions.Contains(x.Source.Extension) ? 0 : 1).ThenByDescending(x => x.Source.Size));
+        Next();
+    }
+
+    public void Dispose() => _cts.Cancel();
+
+    private void Next() => Show(_queue.TryDequeue(out var n) ? n : null);
+
+    private void Show(MatchRow? row)
+    {
+        _cts.Cancel();
+        _cts = new();
+        (_cur, _ci, _pa, _pb) = (row, 0, null, null);
+        if (row == null || State.Result is not SearchResult r) return;
+        _ = Load(r.Source, row.Source, true, _cts.Token);
+        _ = Load(r.Destination, row.Similar[0], false, _cts.Token);
+    }
+
+    private void Candidate(int i)
+    {
+        (_ci, _pb) = (i, null);
+        if (State.Result is SearchResult r) _ = Load(r.Destination, _cur!.Similar[i], false, _cts.Token);
+    }
+
+    private async Task Load(Location l, FileEntry f, bool a, CancellationToken ct)
+    {
+        if (a) _la = true; else _lb = true;
+        FilePreview? p = null;
+        try { if (l.Source is IPreviewSource s) p = await Task.Run(() => s.PreviewAsync(l.Root, f, ct), ct); }
+        catch (Exception) { /* si decide con nome, data e dimensione, o aprendo il file */ }
+        // la risposta può arrivare quando si guarda già un altro file
+        if (ct.IsCancellationRequested || _cur == null || !ReferenceEquals(f, a ? _cur.Source : _cur.Similar[_ci])) return;
+        if (a) (_pa, _la) = (p, false); else (_pb, _lb) = (p, false);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void Answer(Verdict v)
+    {
+        if (_cur is not { } row) return;
+        if (v != Verdict.None) State.SetVerdict(row, v, v == Verdict.Same ? row.Similar[_ci] : null);
+        _history.Push(row);
+        Next();
+    }
+
+    private void Undo()
+    {
+        if (!_history.TryPop(out var row)) return;
+        State.SetVerdict(row, Verdict.None, null);
+        if (_cur != null) _queue = new(_queue.Prepend(_cur));
+        Show(row);
+    }
+
+    private RenderFragment Side(string title, FileEntry f, FilePreview? p, bool loading, FileEntry? other) => @<div class="side card">
+        <b>@title</b>
+        <div class="shot">
+            @if (p?.Image != null)
+            {
+                <img src="data:@p.Mime;base64,@Convert.ToBase64String(p.Image)" alt="@f.Name" />
+            }
+            else if (loading)
+            {
+                <span class="spinner"></span>
+            }
+            else
+            {
+                <span class="muted">Anteprima non disponibile</span>
+            }
+            @if (MediaTypes.Video.Contains(f.Extension)) { <span class="badge"><span class="ms">movie</span> @(p?.Duration is { } d ? d.ToString(d.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss") : "Video")</span> }
+        </div>
+        <b class="name">@f.Name</b>
+        <small class="muted name">@PathUtil.Parent(f.Path)</small>
+        <p>@Format.Bytes(f.Size)@(other != null && other.Size != f.Size ? (f.Size > other.Size ? " (più grande)" : " (più piccolo)") : "")@(p?.Width != null ? $" · {p.Width}×{p.Height}" : "")<br />
+            @if ((p?.Taken ?? f.PhotoTaken) is { } taken) { <span>Scattata: @taken.DateTime.ToString("dd/MM/yyyy HH:mm")<br /></span> }
+            <span class="muted">Data del file: @Format.Date(f.Date)</span></p>
+        @if (p?.Url is { } url) { <button class="btn" @onclick="() => Platform.OpenUrlAsync(url)"><span class="ms">open_in_new</span> Apri</button> }
+    </div>;
+}

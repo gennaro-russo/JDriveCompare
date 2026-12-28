@@ -1,0 +1,55 @@
+@* Se il collegamento è in sola lettura lo dice prima, e permette di cambiarlo *@
+@if (_state == 1)
+{
+    <p class="muted"><span class="spinner small"></span> Controllo i permessi…</p>
+}
+else if (Blocked)
+{
+    <div class="note"><span class="ms">lock</span>
+        <div>
+            <p style="margin-top:0">Il collegamento a Google Drive è in <b>sola lettura</b>: così l'app non può cancellare né spostare.</p>
+            @if (_state == 2)
+            {
+                <p><span class="spinner small"></span> Si è aperto il browser: scegli il tuo account e consenti l'accesso. Se compare «app non verificata», apri Avanzate e prosegui.</p>
+                <button class="btn" @onclick="() => _cts?.Cancel()">Annulla</button>
+            }
+            else
+            {
+                <button class="btn primary" @onclick="Grant"><span class="ms">lock_open</span> Consenti all'app di modificare</button>
+            }
+            @if (_err != null) { <p class="err">@_err</p> }
+        </div>
+    </div>
+}
+@code {
+    [Parameter, EditorRequired] public IFileSource Source { get; set; } = null!;
+    [Parameter] public bool Blocked { get; set; }
+    [Parameter] public EventCallback<bool> BlockedChanged { get; set; }
+    private int _state;
+    private string? _err;
+    private CancellationTokenSource? _cts;
+
+    protected override Task OnInitializedAsync() => Check();
+
+    private async Task Check()
+    {
+        if (Source is not IWriteAccess w) return;
+        _state = 1;
+        await BlockedChanged.InvokeAsync(true);
+        bool ro = false;
+        try { ro = await w.IsReadOnlyAsync(default); } catch (Exception) { }
+        _state = 0;
+        await BlockedChanged.InvokeAsync(ro);
+    }
+
+    private async Task Grant()
+    {
+        (_state, _err) = (2, null);
+        _cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        try { await ((IWriteAccess)Source).GrantWriteAsync(_cts.Token); }
+        catch (OperationCanceledException) { _err = "Accesso non concesso: resta la sola lettura."; }
+        catch (Exception ex) { _err = "Accesso non riuscito: " + ex.Message; }
+        _state = 0;
+        if (_err == null) await Check();
+    }
+}

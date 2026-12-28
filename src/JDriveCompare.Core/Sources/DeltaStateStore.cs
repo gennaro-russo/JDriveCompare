@@ -6,7 +6,7 @@ namespace JDriveCompare.Core.Sources;
 /// <summary>Elenco di OneDrive salvato sul dispositivo, con il segnalibro per chiedere solo le modifiche successive.</summary>
 internal sealed class DeltaState
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
     public string RootId { get; set; } = "";
     public string DeltaLink { get; set; } = "";
     public DateTimeOffset LastFull { get; set; }
@@ -23,7 +23,7 @@ internal sealed class DeltaStateStore(string file)
             if (!File.Exists(file)) return null;
             using var z = new GZipStream(File.OpenRead(file), CompressionMode.Decompress);
             var s = JsonSerializer.Deserialize<DeltaState>(z);
-            return s is { Version: 1, Items.Count: > 0 } && s.DeltaLink.StartsWith("https://graph.microsoft.com/", StringComparison.Ordinal) ? s : null;
+            return s is { Version: 2, Items.Count: > 0 } && s.DeltaLink.StartsWith("https://graph.microsoft.com/", StringComparison.Ordinal) ? s : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
     }

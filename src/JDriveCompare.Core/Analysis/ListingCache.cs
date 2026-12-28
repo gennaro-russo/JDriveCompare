@@ -11,7 +11,7 @@ namespace JDriveCompare.Core.Analysis;
 /// </summary>
 public sealed class ListingCache(string dir)
 {
-    private sealed record Dto(string P, long S, DateTimeOffset? M, DateTimeOffset? T, string? I, Dictionary<string, string>? H);
+    private sealed record Dto(string P, long S, DateTimeOffset? M, DateTimeOffset? T, string? I, Dictionary<string, string>? H, DateTimeOffset? X = null);
     private sealed record Doc(DateTimeOffset When, List<Dto> Files);
     public sealed record Cached(DateTimeOffset When, List<FileEntry> Files);
 
@@ -27,7 +27,7 @@ public sealed class ListingCache(string dir)
     {
         Directory.CreateDirectory(dir);
         var doc = new Doc(DateTimeOffset.UtcNow,
-            files.Select(f => new Dto(f.Path, f.Size, f.ModTime, f.Taken, f.Id, f.Hashes.Count > 0 ? new(f.Hashes) : null)).ToList());
+            files.Select(f => new Dto(f.Path, f.Size, f.ModTime, f.Taken, f.Id, f.Hashes.Count > 0 ? new(f.Hashes) : null, f.PhotoTaken)).ToList());
         var tmp = PathOf(key) + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(doc));
         File.Move(tmp, PathOf(key), true);
@@ -43,7 +43,7 @@ public sealed class ListingCache(string dir)
             if (doc == null || DateTimeOffset.UtcNow - doc.When > maxAge) return null;
             var files = doc.Files.Select(d =>
             {
-                var e = new FileEntry { Path = d.P, Size = d.S, ModTime = d.M, Id = d.I, Taken = d.T };
+                var e = new FileEntry { Path = d.P, Size = d.S, ModTime = d.M, Id = d.I, Taken = d.T, PhotoTaken = d.X };
                 if (d.H != null) foreach (var (k, v) in d.H) e.Hashes[k] = v;
                 return e;
             }).ToList();

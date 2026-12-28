@@ -61,6 +61,56 @@ public interface IFileDeleter
     Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? progress, Action<FileEntry> confirmed, CancellationToken ct);
 }
 
+/// <summary>Sorgente che può scaricare un file intero sul PC.</summary>
+public interface IFileFetcher
+{
+    Task DownloadAsync(string root, FileEntry file, string localFile, CancellationToken ct);
+}
+
+/// <summary>Drive su cui si possono caricare file. I percorsi partono dalla radice del drive.</summary>
+public interface IFileStore
+{
+    bool CanStore { get; }
+    /// <summary>Carica senza mai sovrascrivere.</summary>
+    Task UploadAsync(string localFile, string path, CancellationToken ct);
+    /// <summary>Il file com'è adesso, o null se non c'è.</summary>
+    Task<FileEntry?> StatAsync(string path, CancellationToken ct);
+    Task<long?> FreeSpaceAsync(CancellationToken ct);
+}
+
+/// <summary>Uno spostamento dentro lo stesso drive (percorsi dalla radice del drive).</summary>
+public sealed record MoveOp(FileEntry File, string To);
+
+public interface IFileMover
+{
+    bool CanMove { get; }
+    /// <summary>Sposta senza sovrascrivere. Per ogni file chiama done con null oppure il motivo del rifiuto.</summary>
+    Task MoveAsync(IReadOnlyList<MoveOp> moves, Action<MoveOp, string?> done, CancellationToken ct);
+}
+
+/// <summary>Collegamento che può essere in sola lettura.</summary>
+public interface IWriteAccess
+{
+    Task<bool> IsReadOnlyAsync(CancellationToken ct);
+    /// <summary>Apre il browser per concedere la modifica e aspetta la risposta.</summary>
+    Task GrantWriteAsync(CancellationToken ct);
+}
+
+public sealed record FilePreview(byte[]? Image, string Mime = "image/jpeg")
+{
+    public int? Width { get; init; }
+    public int? Height { get; init; }
+    public DateTimeOffset? Taken { get; init; }
+    public TimeSpan? Duration { get; init; }
+    /// <summary>Pagina per aprire il file nel drive.</summary>
+    public string? Url { get; init; }
+}
+
+public interface IPreviewSource
+{
+    Task<FilePreview?> PreviewAsync(string root, FileEntry file, CancellationToken ct);
+}
+
 public static class PathUtil
 {
     public static string Normalize(string? p)

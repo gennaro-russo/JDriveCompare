@@ -1,0 +1,87 @@
+@inject AppState State
+@if (State.LastTransfer is { } t)
+{
+    <section class="card ok">
+        <p><span class="ms c-green">cloud_done</span> <b>Copiati e verificati @Format.Count(t.Copied) file (@Format.Bytes(t.Bytes)).</b></p>
+        @if (t.AlreadyThere > 0) { <p>@Format.Count(t.AlreadyThere) c'erano già, identici, in un'altra cartella: non li ho ricopiati.</p> }
+        @if (t.Removed > 0) { <p>Tolti da @Result.Source.Display: @Format.Count(t.Removed). Sono nel cestino: lo spazio si libera quando lo svuoti.</p> }
+        @if (t.Kept.Count > 0)
+        {
+            <p>@Format.Count(t.Kept.Count) da rivedere:</p>
+            <ul>@foreach (var g in t.Kept.GroupBy(k => k.Why)) { <li>@Format.Count(g.Count()): @g.Key</li> }</ul>
+        }
+        <p class="muted small">Registro: @State.TransferLogDir</p>
+    </section>
+}
+@if (DriveTransfer.IsAvailable(Result) && (Chosen.Count > 0 || Waiting > 0))
+{
+    @if (!_open)
+    {
+        <button class="btn" @onclick="Ask"><span class="ms">drive_file_move</span> Copia o sposta i mancanti su @Result.Destination.Source.DisplayName…</button>
+    }
+    else
+    {
+        <section class="card">
+            <h2><span class="ms">drive_file_move</span> Porta @Format.Count(Chosen.Count) file (@Format.Bytes(Chosen.Sum(x => x.Source.Size))) su @Result.Destination.Source.DisplayName</h2>
+            @if (!Result.Verified || Result.PendingVerify != null)
+            {
+                <p class="note"><span class="ms">info</span> Il contenuto non è stato verificato: qui possono esserci file che hai già. Prima di copiare, l'app salta quelli identici.</p>
+            }
+            <div class="segmented">
+                <button class="@(!_move ? "on" : "")" @onclick="() => _move = false"><span class="ms">content_copy</span> Copia</button>
+                <button class="@(_move ? "on" : "")" @onclick="() => _move = true"><span class="ms">drive_file_move</span> Sposta</button>
+            </div>
+            <p class="muted">@(_move ? "Dopo aver verificato ogni copia, l'originale va nel cestino di " + Result.Source.Source.DisplayName + "." : "Gli originali restano dove sono.")</p>
+            @if (Waiting > 0)
+            {
+                <label class="toggle"><input type="checkbox" @bind="_unreviewed" />
+                    <span><b>Anche i @Format.Count(Waiting) simili non ancora guardati</b><br /><small class="muted">Meglio <a href="simili">confrontarli prima</a>: potresti copiare foto che hai già in un'altra versione.</small></span></label>
+            }
+            <label class="toggle"><input type="checkbox" @bind="_photos" />
+                <span><b>Metti foto e video in Anno/Mese</b><br /><small class="muted">Vale per quelli con una data certa. Gli altri file tengono le loro cartelle.</small></span></label>
+            @if (_photos)
+            {
+                <div class="field"><label>Cartella delle foto</label><input @bind="_base" @bind:event="oninput" /><small class="muted">Esempio: @(YearMonth.Folder(_base, new DateTime(2024, 6, 1)))/IMG_1234.jpg</small></div>
+            }
+            <div class="field"><label>Cartella per @(_photos ? "tutto il resto" : "i file")</label><input @bind="_other" @bind:event="oninput" /></div>
+            <WriteAccess Source="Result.Source.Source" @bind-Blocked="_blocked" />
+            <div class="row gap wrap">
+                <button class="btn" @onclick="() => _open = false">Annulla</button>
+                <button class="btn primary" disabled="@(Chosen.Count == 0 || (_move && _blocked) || _other.Trim().Length == 0)" @onclick="Go"><span class="ms">play_arrow</span> @(_move ? "Sposta" : "Copia") @Format.Count(Chosen.Count) file</button>
+            </div>
+            <p class="muted small">Niente viene sovrascritto. Con un nome già usato il file diventa «nome (2)».</p>
+        </section>
+    }
+}
+@code {
+    [Parameter, EditorRequired] public SearchResult Result { get; set; } = null!;
+    [Parameter, EditorRequired] public List<MatchRow> Rows { get; set; } = [];
+    [Parameter] public string Filter { get; set; } = "";
+    private bool _open, _move, _photos = true, _unreviewed, _blocked;
+    private string _base = "", _other = "Da Google Drive";
+
+    private int Waiting => Result.ToReview.Count(_set.Contains);
+    private HashSet<MatchRow> _set = [];
+    private List<MatchRow> Chosen => Result.Transferable(_unreviewed).Where(_set.Contains).ToList();
+    private string? _seen;
+    protected override void OnParametersSet()
+    {
+        _set = Rows.ToHashSet();
+        if (_seen != Filter) { _open = false; _seen = Filter; }
+    }
+
+    private void Ask()
+    {
+        _open = true;
+        if (_base.Length > 0) return;
+        // la struttura anno/mese già usata, riconosciuta dalle copie trovate
+        _base = State.PhotoBase(Result);
+    }
+
+    private async Task Go()
+    {
+        var rows = Chosen;
+        _open = false;
+        await State.TransferAsync(rows, new TransferOptions { Move = _move, PhotoBase = _photos ? _base : null, OtherBase = _other.Trim() });
+    }
+}

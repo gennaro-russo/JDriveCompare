@@ -23,8 +23,106 @@ public sealed record RcloneRemote(string Name, string Type)
 /// Sorgente basata su rclone (Windows). remote = nome del remote configurato (es. "gdrive"),
 /// oppure null per una cartella locale del PC.
 /// </summary>
-public sealed class RcloneSource : IFileSource, IFileDeleter
+public sealed class RcloneSource : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource
 {
+    /// <summary>API del servizio per le anteprime (facoltativa).</summary>
+    public IPreviewSource? Previews { get; init; }
+    private string Full(string root, string path) => _remote != null ? Target(PathUtil.Combine(root, path)) : System.IO.Path.GetFullPath(System.IO.Path.Combine(Target(root), path));
+
+    private static InvalidOperationException ReadOnlyError() => new("il collegamento a Google Drive è in sola lettura: premi «Consenti all'app di modificare»");
+    private static bool IsPermission(string m) => m.Contains("insufficient", StringComparison.OrdinalIgnoreCase) || m.Contains("ermission") || m.Contains("scope", StringComparison.OrdinalIgnoreCase);
+
+    // ---- scaricare e caricare
+
+    public Task DownloadAsync(string root, FileEntry file, string localFile, CancellationToken ct) =>
+        _rc.RunAsync(["copyto", Full(root, file.Path), localFile, .. RcloneRunner.NetFlags], ct);
+
+    public bool CanStore => _remote != null;
+
+    public Task UploadAsync(string localFile, string path, CancellationToken ct) =>
+        _rc.RunAsync(["copyto", "--ignore-existing", localFile, Full("", path), .. RcloneRunner.NetFlags], ct);
+
+    public async Task<FileEntry?> StatAsync(string path, CancellationToken ct)
+    {
+        var (o, e, x) = await _rc.RunRawAsync(["lsjson", "--stat", "--hash", "--no-mimetype", Full("", path), .. RcloneRunner.NetFlags], ct);
+        if (x is 3 or 4) return null;
+        if (x != 0)
+            throw ConnectionManager.IsNetworkErrorText(e) ? new NetworkException(RcloneRunner.Summarize(e)) : new InvalidOperationException("Errore di rclone: " + RcloneRunner.Summarize(e));
+        return ParseLsjson("[" + o + "]").FirstOrDefault();
+    }
+
+    public async Task<long?> FreeSpaceAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(await _rc.RunAsync(["about", _remote + ":", "--json"], ct));
+            return d.RootElement.TryGetProperty("free", out var f) && f.ValueKind == JsonValueKind.Number ? f.GetInt64() : null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException) { return null; }
+    }
+
+    // ---- spostare dentro lo stesso drive
+
+    public bool CanMove => _remote != null;
+
+    public async Task MoveAsync(IReadOnlyList<MoveOp> moves, Action<MoveOp, string?> done, CancellationToken ct)
+    {
+        if (Incremental is { CanMove: true } && !_incrementalFailed) { await Incremental.MoveAsync(moves, done, ct); return; }
+        await Parallel.ForEachAsync(moves, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (m, c) =>
+        {
+            try
+            {
+                await _rc.RunAsync(["moveto", "--ignore-existing", Full("", m.File.Path), Full("", m.To), .. RcloneRunner.NetFlags], c);
+                done(m, null);
+            }
+            catch (InvalidOperationException ex) { done(m, ex.Message); }
+        });
+    }
+
+    // ---- permessi
+
+    public async Task<bool> IsReadOnlyAsync(CancellationToken ct) => RemoteType == "drive" && (await ScopeAsync(ct)).Contains("readonly");
+
+    // legge solo l'ambito: il resto della configurazione contiene l'accesso e non va mai riportato
+    private async Task<string> ScopeAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(await _rc.RunAsync(["config", "dump"], ct));
+            return d.RootElement.TryGetProperty(_remote!, out var r) && r.TryGetProperty("scope", out var s) ? s.GetString() ?? "" : "";
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return ""; }
+    }
+
+    public async Task GrantWriteAsync(CancellationToken ct)
+    {
+        if (RemoteType != "drive") return;
+        var old = await ScopeAsync(ct);
+        try { await _rc.RunAsync(["config", "update", _remote!, "scope", "drive", "config_is_local", "true"], ct); }
+        catch (Exception)
+        {
+            // accesso non concesso: si torna com'era, senza richiedere un nuovo accesso
+            if (old.Length > 0) await _rc.RunAsync(["config", "update", _remote!, "scope", old, "config_refresh_token", "false"], CancellationToken.None, allowFail: true);
+            throw;
+        }
+    }
+
+    // ---- anteprime
+
+    public async Task<FilePreview?> PreviewAsync(string root, FileEntry file, CancellationToken ct)
+    {
+        FilePreview? p = null;
+        if (Previews != null)
+            try { p = await Previews.PreviewAsync(root, file, ct); }
+            catch (Exception ex) when (ex is DriveApiException or InvalidOperationException or JsonException or HttpRequestException) { }
+        if (p?.Image != null) return p;
+        // niente miniatura dal servizio: si legge la foto, se il formato si può mostrare e non è enorme
+        var mime = file.Extension switch { "jpg" or "jpeg" => "image/jpeg", "png" => "image/png", "webp" => "image/webp", "gif" => "image/gif", "bmp" => "image/bmp", _ => null };
+        if (mime == null || file.Size > 30_000_000) return p;
+        var bytes = await _rc.RunBytesAsync(["cat", Full(root, file.Path)], ct);
+        return (p ?? new FilePreview(null)) with { Image = bytes, Mime = mime };
+    }
+
     /// <summary>Sposta un file locale nel Cestino di Windows (fornito dall'app Windows).</summary>
     public Action<string>? LocalTrash { get; init; }
 
@@ -55,9 +153,9 @@ public sealed class RcloneSource : IFileSource, IFileDeleter
                     var trash = RemoteType == "drive" ? "--drive-use-trash=true" : "--onedrive-hard-delete=false";
                     await _rc.RunAsync(["delete", trash, "--files-from-raw", list, .. RcloneRunner.NetFlags, Target(root)], ct);
                 }
-                catch (InvalidOperationException ex) when (ex.Message.Contains("ermission") || ex.Message.Contains("scope", StringComparison.OrdinalIgnoreCase))
+                catch (InvalidOperationException ex) when (IsPermission(ex.Message))
                 {
-                    throw new InvalidOperationException("il collegamento rclone è in sola lettura: per cancellare va ricreato con accesso completo");
+                    throw ReadOnlyError();
                 }
                 finally { File.Delete(list); }
             }

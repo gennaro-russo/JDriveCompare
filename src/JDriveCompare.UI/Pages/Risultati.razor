@@ -9,6 +9,16 @@
     <h1>Risultati</h1>
     <section class="card"><p class="row"><span class="spinner small"></span> Verifica hash in corso: i risultati saranno disponibili al termine. <a href="analisi">Vedi avanzamento</a></p></section>
 }
+else if (State.Phase == JobPhase.Transferring)
+{
+    <h1>Copia tra i drive</h1>
+    <section class="card">
+        <p class="row"><span class="spinner"></span> <b>@(State.HashProgress != null ? "Copio e controllo ogni file…" : "Rileggo i due drive prima di cominciare…")</b></p>
+        <ProgressBar P="State.HashProgress" />
+        <p class="muted">Lascia il PC acceso e collegato. Se interrompi, i file già copiati restano a posto e gli originali non vengono toccati.</p>
+        <button class="btn" @onclick="State.Cancel"><span class="ms">stop</span> Interrompi</button>
+    </section>
+}
 else if (State.Phase == JobPhase.Deleting)
 {
     <h1>Cancellazione</h1>
@@ -21,11 +31,20 @@ else if (State.Phase == JobPhase.Deleting)
 else if (State.Result is not { } r)
 {
     <h1>Risultati</h1>
-    <section class="card"><p>Nessuna analisi ancora. <a href="analisi">Avviane una</a>.</p></section>
+    @if (State.Error != null)
+    {
+        <p class="note err"><span class="ms">error</span> @State.Error</p>
+    }
+    @if (State.Store.List().Count == 0)
+    {
+        <section class="card"><p>Nessuna analisi ancora. <a href="analisi">Avviane una</a>.</p></section>
+    }
+    <SavedResults />
 }
 else
 {
     <h1>Risultati</h1>
+    <button class="btn flat" @onclick="State.CloseResult"><span class="ms">history</span> Analisi salvate</button>
     <p class="muted"><b>@r.Title</b><br />@Format.Date(r.When) · @(r.HashUsed != null ? $"confronto hash {r.HashUsed}" : "confronto per nome, dimensione e data")</p>
     @if (State.Error != null)
     {
@@ -55,13 +74,23 @@ else
             </div>
             <section class="card summary">
                 <p><span class="ms c-green">delete_sweep</span> Cancellabili in sicurezza dalla sorgente: <b>@Format.Count(s.Deletable(false).Count()) file, @Format.Bytes(s.Deletable(false).Sum(x => x.Source.Size))</b></p>
-                <p><span class="ms c-red">upload</span> Da copiare prima (mancanti o diversi): <b>@Format.Count(s.ToCopy.Count()) file, @Format.Bytes(s.ToCopy.Sum(x => x.Source.Size))</b></p>
+                <p><span class="ms c-red">upload</span> Mancanti o diversi: <b>@Format.Count(s.ToCopy.Count()) file, @Format.Bytes(s.ToCopy.Sum(x => x.Source.Size))</b></p>
+                @if (s.ToReview.Any())
+                {
+                    <p><span class="ms c-orange">compare</span> Forse già presenti in un'altra versione: <b>@Format.Count(s.ToReview.Count()) file</b> da guardare uno a uno</p>
+                    <a class="btn primary" href="simili"><span class="ms">compare</span> Confronta i simili</a>
+                }
                 @if (_filterS != null)
                 {
                     <p class="muted">@StatusInfo.Help(_filterS.Value)</p>
                 }
             </section>
             <DeletePanel Result="s" Rows="s.Deletable(false).Where(x => Match(x.Source.Path, x.Match?.Path)).ToList()" Filter="@_q" />
+            @if (s.ConfirmedSame.Any())
+            {
+                <DeletePanel Result="s" Rows="s.ConfirmedSame.Where(x => Match(x.Source.Path, x.Match?.Path)).ToList()" Filter="@_q" Confirmed="true" />
+            }
+            <TransferPanel Result="s" Rows="s.Rows.Where(x => Match(x.Source.Path, x.Match?.Path)).ToList()" Filter="@_q" />
             <Toolbar @bind-Query="_q" OnExport="Export" Extra='[("Cancellabili (.txt)", "cancellabili"), ("Mancanti (.txt)", "mancanti")]' />
             var rows = s.Rows.Where(x => (_filterS == null || x.Status == _filterS) && Match(x.Source.Path, x.Match?.Path))
                 .OrderBy(x => x.Status).ThenByDescending(x => x.Source.Size).ToList();
@@ -74,7 +103,11 @@ else
                             <div class="item-text">
                                 <b class="ellipsis">@x.Source.Name</b>
                                 <small class="muted ellipsis">@Folder(x.Source.Path) · @Format.Date(x.Source.Date)</small>
-                                @if (x.Match != null)
+                                @if (x.CopiedTo != null)
+                                {
+                                    <small class="ellipsis match"><span class="ms">cloud_done</span>copiato in @x.CopiedTo</small>
+                                }
+                                else if (x.Match != null)
                                 {
                                     <small class="ellipsis match"><span class="ms">subdirectory_arrow_right</span>@x.Match.Path</small>
                                 }

@@ -23,7 +23,8 @@ public static class SafeDelete
         IProgress<string>? log, IProgress<HashProgress>? progress, Action<IReadOnlyList<MatchRow>>? beforeDelete, CancellationToken ct)
     {
         if (r.Source.Source is not IFileDeleter { CanDelete: true } del) throw new InvalidOperationException("Da questa sorgente l'app non può cancellare.");
-        var allowed = r.Deletable(false).ToHashSet();
+        // identici per impronta, più quelli che l'utente ha riconosciuto guardandoli uno a uno
+        var allowed = r.Deletable(false).Concat(r.ConfirmedSame).ToHashSet();
         var kept = new List<(MatchRow, string)>();
         var rows = new List<MatchRow>();
         foreach (var x in chosen)
@@ -85,7 +86,7 @@ public static class SafeDelete
     }
 
     /// <summary>Stesso file di quando è stato analizzato. In caso di dubbio: no.</summary>
-    private static bool Same(FileEntry now, FileEntry then)
+    internal static bool Same(FileEntry now, FileEntry then)
     {
         if (now.Size != then.Size) return false;
         var common = now.Hashes.Keys.Where(then.Hashes.ContainsKey).ToList();

@@ -52,7 +52,8 @@ public sealed class WindowsPlatform : IPlatform
     public async Task<IReadOnlyList<SourceOption>> GetSourcesAsync(CancellationToken ct)
     {
         var remotes = await _rc.ListRemotesAsync(ct);
-        var res = remotes.Select(r => new SourceOption(new RcloneSource(_rc, r.Name, r.Type) { Incremental = IncrementalFor(r) },
+        var graph = remotes.ToDictionary(r => r.Name, IncrementalFor);
+        var res = remotes.Select(r => new SourceOption(new RcloneSource(_rc, r.Name, r.Type) { Incremental = graph[r.Name], Previews = (IPreviewSource?)graph[r.Name] ?? GooglePreviews(r) },
                 $"{r.Name}  ({r.Description})",
                 r.Type switch { "drive" => "add_to_drive", "onedrive" => "cloud", _ => "cloud_circle" },
                 r.Type == "drive" ? "Google Drive: hash MD5." : r.Type == "onedrive" ? "OneDrive: hash QuickXor." : null))
@@ -69,8 +70,12 @@ public sealed class WindowsPlatform : IPlatform
         : new OneDriveGraphSource(_graph, new RcloneTokenProvider(_rc, r.Name))
         {
             Net = _net,
+            CanMove = true,
             StateFile = Path.Combine(DataDir, "elenchi", "onedrive-" + string.Concat(r.Name.Select(c => char.IsLetterOrDigit(c) ? c : '_')) + ".gz"),
         };
+
+    private IPreviewSource? GooglePreviews(RcloneRemote r) => r.Type != "drive" ? null
+        : new GoogleDriveSource(_graph, new RcloneTokenProvider(_rc, r.Name, wholePersonalDrive: false)) { Net = _net };
 
     private static void MoveToRecycleBin(string path) => Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
         Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);

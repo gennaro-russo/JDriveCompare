@@ -56,6 +56,14 @@
         </section>
         break;
 
+    case JobPhase.Transferring:
+        <section class="card"><p class="row"><span class="spinner"></span> <b>Copia tra i drive in corso…</b> <a href="risultati">Vedi</a></p></section>
+        break;
+
+    case JobPhase.Organizing:
+        <section class="card"><p class="row"><span class="spinner"></span> <b>Riordino delle foto in corso…</b> <a href="riordina">Vedi</a></p></section>
+        break;
+
     case JobPhase.Deleting:
         <section class="card"><p class="row"><span class="spinner"></span> <b>Cancellazione in corso…</b> <a href="risultati">Vedi</a></p></section>
         break;

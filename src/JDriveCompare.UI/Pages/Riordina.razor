@@ -1,0 +1,183 @@
+@page "/riordina"
+@implements IDisposable
+@inject AppState State
+@inject IPlatform Platform
+
+<h1>Riordina le foto</h1>
+@if (State.Phase == JobPhase.Organizing)
+{
+    <section class="card">
+        <p class="row"><span class="spinner"></span> <b>@(State.HashProgress != null ? "Sposto i file…" : "Ricontrollo i file prima di spostarli…")</b></p>
+        <ProgressBar P="State.HashProgress" />
+        <p class="muted">Lo spostamento avviene dentro OneDrive: non scarica e non ricarica nulla.</p>
+        <button class="btn" @onclick="State.Cancel"><span class="ms">stop</span> Interrompi</button>
+    </section>
+}
+else
+{
+    <p class="muted">Porta foto e video sparsi nelle cartelle dentro Anno/Mese. Niente viene cancellato o sovrascritto, e puoi rimettere tutto com'era.</p>
+    @if (State.Error != null) { <p class="note err"><span class="ms">error</span> @State.Error</p> }
+    @if (State.LastOrganize is { } o)
+    {
+        <section class="card ok">
+            <p><span class="ms c-green">check_circle</span> <b>Spostati @Format.Count(o.Moved) file.</b></p>
+            @if (o.Kept.Count > 0)
+            {
+                <p>@Format.Count(o.Kept.Count) lasciati dov'erano:</p>
+                <ul>@foreach (var g in o.Kept.GroupBy(k => k.Why)) { <li>@Format.Count(g.Count()): @g.Key</li> }</ul>
+            }
+        </section>
+    }
+    @if (_err != null) { <p class="note err"><span class="ms">error</span> @_err</p> }
+    @if (_files == null)
+    {
+        <section class="card">
+            <button class="btn primary" disabled="@(_loading || State.IsBusy)" @onclick="Load"><span class="ms">search</span> @(_loading ? "Leggo OneDrive…" : "Leggi le foto di OneDrive")</button>
+            <p class="muted small">La prima volta rilegge tutto l'elenco per avere le date di scatto: può volerci qualche minuto.</p>
+            @if (_loading) { <p class="muted">@State.Log.LastOrDefault()</p> }
+        </section>
+    }
+    else if (_plan == null)
+    {
+        <section class="card">
+            <div class="field"><label>Cartella di destinazione</label><input @bind="_base" @bind:after="Refresh" />
+                <small class="muted">Le foto vanno in <b>@(YearMonth.Folder(_base, new DateTime(2024, 6, 1)))</b>, come quelle che ci sono già.</small></div>
+        </section>
+        <section class="card">
+            <h2><span class="ms">folder</span> Quali cartelle svuotare?</h2>
+            <p class="muted">Ho scelto quelle create da telefono e app. Le cartelle con un nome tuo, come un compleanno o un viaggio, restano come sono se non le scegli.</p>
+            <div class="row gap wrap">
+                <div class="search"><span class="ms">search</span><input placeholder="Filtra cartelle" @bind="_q" @bind:event="oninput" /></div>
+                <button class="btn" @onclick="() => All(true)">Scegli tutte</button>
+                <button class="btn" @onclick="() => All(false)">Nessuna</button>
+            </div>
+            <div class="list folders">
+                @foreach (var f in Visible)
+                {
+                    <label class="pick @(_sel.Contains(f.Path) ? "on" : "")">
+                        <input type="checkbox" checked="@_sel.Contains(f.Path)" @onchange="e => Toggle(f.Path, (bool)e.Value!)" />
+                        <span class="grow name">@(f.Path.Length == 0 ? "(cartella principale)" : f.Path)</span>
+                        <small class="muted">@Format.Count(f.Files) · @Format.Bytes(f.Bytes)</small>
+                    </label>
+                }
+            </div>
+            <label class="toggle"><input type="checkbox" @bind="_unsure" />
+                <span><b>Anche i file senza data di scatto</b><br /><small class="muted">Per questi c'è solo la data del file, che può essere quella di una copia: finirebbero nel mese sbagliato.</small></span></label>
+            <button class="btn primary" disabled="@(_sel.Count == 0)" @onclick="MakePlan"><span class="ms">preview</span> Mostra cosa si sposta</button>
+        </section>
+    }
+    else
+    {
+        <section class="card">
+            <h2><span class="ms">preview</span> @Format.Count(_plan.Moves.Count) file da spostare (@Format.Bytes(_plan.Moves.Sum(m => m.File.Size)))</h2>
+            @if (_plan.Renamed > 0) { <p>@Format.Count(_plan.Renamed) prendono «(2)» nel nome, perché nel mese c'è già un file diverso con lo stesso nome.</p> }
+            @if (_plan.Identical.Count > 0) { <p>@Format.Count(_plan.Identical.Count) sono già identici nella cartella giusta: restano dove sono. Per toglierli usa <a href="analisi/doppioni">Trova doppioni</a>.</p> }
+            @if (_plan.Unsure.Count > 0) { <p>@Format.Count(_plan.Unsure.Count) senza data di scatto: @(_unsure ? "usano la data del file." : "restano dove sono.")</p> }
+            <div class="chips">@foreach (var g in _plan.Moves.GroupBy(m => PathUtil.Parent(m.To)[(_plan.Base.Length > 0 ? _plan.Base.Length + 1 : 0)..][..4]).OrderBy(g => g.Key)) { <span class="chip">@g.Key: @Format.Count(g.Count())</span> }</div>
+            <div class="list" style="margin-top:12px">
+                <Virtualize Items="_plan.Moves" Context="m" ItemSize="62">
+                    <div class="item"><div class="item-text"><small class="muted ellipsis">@m.File.Path</small><small class="ellipsis match"><span class="ms">subdirectory_arrow_right</span>@m.To</small></div></div>
+                </Virtualize>
+            </div>
+            <p class="muted small">Le cartelle svuotate restano, vuote.</p>
+            <div class="row gap wrap">
+                <button class="btn" @onclick="() => _plan = null"><span class="ms">arrow_back</span> Cambia scelta</button>
+                <button class="btn primary" disabled="@(_plan.Moves.Count == 0 || State.IsBusy)" @onclick="Go"><span class="ms">drive_file_move</span> Sposta @Format.Count(_plan.Moves.Count) file</button>
+            </div>
+        </section>
+    }
+    @if (_journals.Count > 0)
+    {
+        <section class="card">
+            <h2><span class="ms">undo</span> Riordini fatti</h2>
+            @foreach (var (file, j) in _journals)
+            {
+                <div class="account">
+                    <div class="grow"><b>@Format.Date(j.When)</b><br /><small class="muted">@Format.Count(j.Items.Count) file verso @j.Base</small></div>
+                    @if (j.Undone) { <span class="muted">Annullato</span> }
+                    else if (_undo == file)
+                    {
+                        <button class="btn" @onclick="() => _undo = null">No</button>
+                        <button class="btn primary" disabled="@State.IsBusy" @onclick="() => Undo(file)">Rimetti tutto com'era</button>
+                    }
+                    else { <button class="btn" disabled="@State.IsBusy" @onclick="() => _undo = file">Annulla riordino</button> }
+                </div>
+            }
+        </section>
+    }
+}
+
+@code {
+    private IFileSource? _src;
+    private List<FileEntry>? _files;
+    private List<MediaFolder> _folders = [];
+    private readonly HashSet<string> _sel = new(StringComparer.OrdinalIgnoreCase);
+    private OrganizePlan? _plan;
+    private string _base = "", _q = "";
+    private bool _unsure, _loading;
+    private string? _err, _undo;
+    private List<(string File, OrganizeJournal J)> _journals = [];
+
+    private IEnumerable<MediaFolder> Visible => _folders.Where(f => _q.Length == 0 || f.Path.Contains(_q, StringComparison.CurrentCultureIgnoreCase));
+
+    protected override void OnInitialized() { State.Changed += OnChanged; _journals = PhotoOrganizer.Journals(State.JournalDir).ToList(); }
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+    public void Dispose() => State.Changed -= OnChanged;
+
+    private async Task<IFileSource?> Source()
+    {
+        if (_src != null) return _src;
+        _src = (await Platform.GetSourcesAsync(default)).FirstOrDefault(s => s.IsOneDrive && s.Source is IFileMover { CanMove: true })?.Source;
+        if (_src == null) _err = "OneDrive non è collegato: controlla le Impostazioni.";
+        return _src;
+    }
+
+    private async Task Load()
+    {
+        (_loading, _err) = (true, null);
+        try
+        {
+            if (await Source() is { } s)
+            {
+                _files = await State.ListAsync(s);
+                _base = YearMonth.Detect(_files) ?? "Immagini/Rullino";
+                Refresh();
+                _sel.Clear();
+                foreach (var f in _folders.Where(f => f.Suggested)) _sel.Add(f.Path);
+            }
+        }
+        catch (Exception ex) { _err = "Non riesco a leggere OneDrive: " + ex.Message; }
+        _loading = false;
+    }
+
+    private void Refresh()
+    {
+        _base = PathUtil.Normalize(_base);
+        _folders = PhotoOrganizer.Folders(_files!, _base);
+        _sel.IntersectWith(_folders.Select(f => f.Path));
+    }
+
+    private void Toggle(string p, bool on) { if (on) _sel.Add(p); else _sel.Remove(p); }
+    private void All(bool on) { foreach (var f in Visible.ToList()) Toggle(f.Path, on); }
+    private void MakePlan() => _plan = PhotoOrganizer.Plan(_files!, _base, _sel, _unsure);
+
+    private async Task Go()
+    {
+        var p = _plan!;
+        await State.OrganizeAsync(_src!, p, null);
+        Done();
+    }
+
+    private async Task Undo(string file)
+    {
+        _undo = null;
+        if (await Source() is { } s) await State.OrganizeAsync(s, null, file);
+        Done();
+    }
+
+    private void Done()
+    {
+        (_plan, _files) = (null, null);
+        _journals = PhotoOrganizer.Journals(State.JournalDir).ToList();
+    }
+}

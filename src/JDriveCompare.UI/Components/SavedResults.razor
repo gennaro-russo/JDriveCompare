@@ -1,0 +1,44 @@
+@inject AppState State
+@inject NavigationManager Nav
+@if (_list.Count > 0)
+{
+    <section class="card">
+        <h2><span class="ms">history</span> Analisi salvate</h2>
+        @foreach (var s in _list.Take(Max))
+        {
+            <div class="account">
+                <div class="grow">
+                    <b class="ellipsis">@s.Title</b>
+                    <small class="muted ellipsis">@Format.Date(s.When) · @s.Summary</small>
+                </div>
+                @if (_opening == s.Id)
+                {
+                    <span class="spinner small"></span>
+                }
+                else
+                {
+                    <button class="btn" disabled="@(State.IsBusy || _opening != null)" @onclick="() => Open(s.Id)">Apri</button>
+                    @if (Max > 10)
+                    {
+                        <button class="btn icon flat" title="Togli dall'elenco" @onclick="() => Remove(s.Id)"><span class="ms">close</span></button>
+                    }
+                }
+            </div>
+        }
+        <p class="muted small">Un risultato salvato è una fotografia di quel momento: prima di cancellare o spostare l'app ricontrolla sempre ogni file.</p>
+    </section>
+}
+@code {
+    [Parameter] public int Max { get; set; } = 100;
+    private List<SavedResult> _list = [];
+    private string? _opening;
+    protected override void OnInitialized() => _list = State.Store.List();
+    private void Remove(string id) { State.Store.Delete(id); _list = State.Store.List(); }
+    private async Task Open(string id)
+    {
+        _opening = id;
+        await State.OpenSavedAsync(id);
+        _opening = null;
+        Nav.NavigateTo("risultati");
+    }
+}

@@ -6,7 +6,7 @@ using JDriveCompare.Core.Models;
 namespace JDriveCompare.Core.Sources;
 
 /// <summary>OneDrive tramite Microsoft Graph. Hash nativo: QuickXor (nessun download per elencare).</summary>
-public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider tokens) : HttpDriveSourceBase(http, tokens)
+public sealed partial class OneDriveGraphSource(HttpClient http, IAccessTokenProvider tokens) : HttpDriveSourceBase(http, tokens)
 {
     private const string Api = "https://graph.microsoft.com/v1.0";
 
@@ -43,7 +43,7 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
     /// <summary>Ogni tanto si rilegge tutto, per non trascinare eventuali differenze.</summary>
     public TimeSpan FullEvery { get; init; } = TimeSpan.FromDays(14);
 
-    private const string Select = "?$select=id,name,size,file,folder,root,deleted,parentReference,fileSystemInfo,lastModifiedDateTime";
+    private const string Select = "?$select=id,name,size,file,folder,root,deleted,parentReference,fileSystemInfo,lastModifiedDateTime,photo";
 
     public override async Task<List<FileEntry>> ListFilesAsync(string root, ListContext ctx, IProgress<string>? progress, CancellationToken ct)
     {
@@ -131,7 +131,7 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
     }
 
     internal sealed record GraphItem(string Id, string Name, string? ParentId, bool IsFolder, bool IsRoot, bool Deleted,
-        long Size, DateTimeOffset? Modified, string? QuickXor, string? Sha1);
+        long Size, DateTimeOffset? Modified, string? QuickXor, string? Sha1, DateTimeOffset? Taken = null);
 
     internal static IEnumerable<GraphItem> ParseDeltaPage(JsonElement root)
     {
@@ -150,6 +150,8 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
                 mod = lm.GetDateTimeOffset();
             else if (it.TryGetProperty("lastModifiedDateTime", out var lm2))
                 mod = lm2.GetDateTimeOffset();
+            DateTimeOffset? taken = it.TryGetProperty("photo", out var ph) && ph.TryGetProperty("takenDateTime", out var td)
+                && td.ValueKind == JsonValueKind.String && td.TryGetDateTimeOffset(out var tdv) ? tdv : null;
             string? qx = null, sha1 = null;
             bool isFile = it.TryGetProperty("file", out var file);
             if (isFile && file.TryGetProperty("hashes", out var hs))
@@ -160,7 +162,7 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
                     sha1 = ss.ToLowerInvariant();
             }
             if (!isFile && !isFolder && !isRoot && !deleted) continue; // pacchetti OneNote ecc.
-            yield return new GraphItem(id, name, parent, isFolder || isRoot, isRoot, deleted, size, mod, qx, sha1);
+            yield return new GraphItem(id, name, parent, isFolder || isRoot, isRoot, deleted, size, mod, qx, sha1, taken);
         }
     }
 
@@ -190,7 +192,7 @@ public sealed class OneDriveGraphSource(HttpClient http, IAccessTokenProvider to
             if (full == null) continue;
             var rel = PathUtil.RelativeTo(full, root);
             if (string.IsNullOrEmpty(rel)) continue;
-            var e = new FileEntry { Path = rel, Size = it.Size, ModTime = it.Modified, Id = it.Id };
+            var e = new FileEntry { Path = rel, Size = it.Size, ModTime = it.Modified, Id = it.Id, PhotoTaken = it.Taken };
             if (it.QuickXor != null) e.Hashes[HashTypes.QuickXor] = it.QuickXor;
             if (it.Sha1 != null) e.Hashes[HashTypes.Sha1] = it.Sha1;
             res.Add(e);

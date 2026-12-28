@@ -8,6 +8,7 @@ namespace JDriveCompare.UI.Services;
 /// <summary>Una sorgente selezionabile nell'interfaccia.</summary>
 public sealed record SourceOption(IFileSource Source, string Label, string Icon, string? Hint = null, string DefaultPath = "")
 {
+    public bool IsGoogleDrive => Source.Id == "gdrive" || Source is RcloneSource { RemoteType: "drive" };
     public bool IsPhone => Source is PhoneUsbSource;
     public bool IsOneDrive => Source.Id == "onedrive" || Source is RcloneSource { RemoteType: "onedrive" };
     public string Id => Source.Id;

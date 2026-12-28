@@ -8,14 +8,121 @@ namespace JDriveCompare.UI.Services;
 
 public enum JobKind { Cerca, Confronta, Doppioni }
 
-public enum JobPhase { Idle, Listing, AwaitingConfirm, Verifying, Deleting, Done, Failed, Cancelled }
+public enum JobPhase { Idle, Listing, AwaitingConfirm, Verifying, Deleting, Transferring, Organizing, Done, Failed, Cancelled }
 
 /// <summary>Stato condiviso dell'app: analisi in corso e ultimo risultato.</summary>
 public sealed class AppState
 {
     private CompareEngine _engine;
     private CancellationTokenSource? _cts;
-    private readonly string _cacheDir;
+    private readonly string _cacheDir, _data;
+    private readonly IPlatform _platform;
+    private readonly VerdictStore _verdicts;
+    public ResultStore Store { get; }
+
+    // ---------------------------------------------------------------- risultati salvati
+
+    private void Persist()
+    {
+        if (Result is not { } r) return;
+        try { Store.Save(r); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AddLog("Risultato non salvato su disco: " + ex.Message); }
+    }
+
+    public async Task OpenSavedAsync(string id)
+    {
+        if (IsBusy) return;
+        (Error, LastDelete, LastTransfer) = (null, null, null);
+        try
+        {
+            List<SourceOption> src = [];
+            try { src = (await _platform.GetSourcesAsync(default)).ToList(); } catch (Exception) { /* si può comunque leggere */ }
+            // il telefono può cambiare identificativo USB: vale anche lo stesso nome
+            Result = await Task.Run(() => Store.Load(id, (i, n) => src.FirstOrDefault(s => s.Id == i)?.Source ?? src.FirstOrDefault(s => s.IsPhone && s.Source.DisplayName == n)?.Source));
+            if (Result is SearchResult s) _verdicts.Apply(s);
+            Phase = JobPhase.Done;
+        }
+        catch (Exception ex) { Error = "Non riesco ad aprire l'analisi salvata: " + ex.Message; }
+        Notify();
+    }
+
+    public void CloseResult() { if (IsBusy) return; Result = null; Error = null; Phase = JobPhase.Idle; Notify(); }
+
+    public void SetVerdict(MatchRow row, Verdict v, FileEntry? match)
+    {
+        if (IsBusy || Result is not SearchResult r) return;
+        _verdicts.Set(r, row, v, match);
+        Notify();
+    }
+
+    // ---------------------------------------------------------------- copia e spostamento tra drive
+
+    public TransferOutcome? LastTransfer { get; private set; }
+    public string TransferLogDir => Path.Combine(_data, "copie");
+
+    private Progress<HashProgress> Ticker()
+    {
+        long last = 0;
+        return new Progress<HashProgress>(p =>
+        {
+            HashProgress = p;
+            var now = Environment.TickCount64;
+            if (now - Interlocked.Read(ref last) < 250) return;
+            Interlocked.Exchange(ref last, now);
+            Notify();
+        });
+    }
+
+    public async Task TransferAsync(IReadOnlyCollection<MatchRow> rows, TransferOptions o)
+    {
+        if (IsBusy || Result is not SearchResult r || rows.Count == 0) return;
+        _cts = new CancellationTokenSource();
+        Phase = JobPhase.Transferring;
+        (Error, HashProgress, LastTransfer, LastDelete) = (null, null, null, null);
+        Notify();
+        try
+        {
+            LastTransfer = await Task.Run(() => DriveTransfer.RunAsync(r, rows, o, Path.Combine(Path.GetTempPath(), "JDriveCompare", "copia"), TransferLogDir, Net, new Progress<string>(AddLog), Ticker(), _cts.Token));
+        }
+        catch (OperationCanceledException) { Error = "Annullato prima di copiare: nessun file toccato."; }
+        catch (Exception ex) { Error = "Copia non completata: " + ex.Message; AddLog(Error); }
+        await Task.Run(Persist);
+        Phase = JobPhase.Done;
+        Notify();
+    }
+
+    // ---------------------------------------------------------------- riordino per anno e mese
+
+    public Task<List<FileEntry>> ListAsync(IFileSource s) => Task.Run(() => PhotoOrganizer.ListAsync(s, Net, new Progress<string>(AddLog), default));
+
+    /// <summary>La cartella anno/mese già usata nella destinazione, ricavata dalle copie trovate.</summary>
+    public string PhotoBase(SearchResult r) => YearMonth.Detect(r.Rows.SelectMany(x => x.Similar.Append(x.Match!)).Where(f => f != null)
+        .Select(f => new FileEntry { Path = PathUtil.Combine(r.Destination.Root, f.Path) })) ?? "SkyDrive camera roll";
+
+    public OrganizeOutcome? LastOrganize { get; private set; }
+    public string JournalDir => Path.Combine(_data, "riordini");
+
+    public async Task OrganizeAsync(IFileSource src, OrganizePlan? plan, string? undo)
+    {
+        if (IsBusy) return;
+        _cts = new CancellationTokenSource();
+        var before = Phase;
+        Phase = JobPhase.Organizing;
+        (Error, HashProgress, LastOrganize) = (null, null, null);
+        Notify();
+        try
+        {
+            var log = new Progress<string>(AddLog);
+            LastOrganize = await Task.Run(() => plan != null
+                ? PhotoOrganizer.RunAsync(src, plan, JournalDir, Net, log, Ticker(), _cts.Token)
+                : PhotoOrganizer.UndoAsync(src, undo!, Net, log, Ticker(), _cts.Token));
+        }
+        catch (OperationCanceledException) { Error = "Annullato prima di spostare: nessun file toccato."; }
+        catch (Exception ex) { Error = "Riordino non completato: " + ex.Message; AddLog(Error); }
+        Phase = before;
+        Notify();
+    }
+
 
     public AppState(SettingsStore settings, ConnectionManager net, IPlatform platform)
     {
@@ -23,6 +130,10 @@ public sealed class AppState
         Net = net;
         _cacheDir = Path.Combine(platform.DataDir, "elenchi");
         _engine = new CompareEngine(net, _cacheDir);
+        _data = platform.DataDir;
+        _platform = platform;
+        Store = new ResultStore(Path.Combine(_data, "risultati"));
+        _verdicts = new VerdictStore(Path.Combine(_data, "risposte.json"));
         // lo stato della rete compare subito nell'interfaccia
         net.Changed += Notify;
     }
@@ -68,7 +179,7 @@ public sealed class AppState
     /// <summary>Analisi salvata da ripetere: la pagina Analisi la prende e la avvia.</summary>
     public SavedJob? Repeat { get; set; }
 
-    public bool IsBusy => Phase is JobPhase.Listing or JobPhase.Verifying or JobPhase.Deleting;
+    public bool IsBusy => Phase is JobPhase.Listing or JobPhase.Verifying or JobPhase.Deleting or JobPhase.Transferring or JobPhase.Organizing;
     public event Action? Changed;
 
     private void Notify() => Changed?.Invoke();
@@ -113,6 +224,8 @@ public sealed class AppState
             };
             foreach (var w in notes ?? []) Result.Notes.Add(w);
             foreach (var w in _engine.Warnings) Result.Notes.Add(w);
+            if (Result is SearchResult found) _verdicts.Apply(found);
+            await Task.Run(Persist);
             if (Result.PendingVerify != null)
             {
                 Phase = JobPhase.AwaitingConfirm;
@@ -155,6 +268,8 @@ public sealed class AppState
                 DuplicatesResult d => _engine.VerifyDuplicatesAsync(d, hp, _cts.Token),
                 _ => Task.CompletedTask,
             });
+            if (Result is SearchResult found) _verdicts.Apply(found);
+            await Task.Run(Persist);
             Phase = JobPhase.Done;
             AddLog("Verifica completata.");
         }
@@ -164,6 +279,7 @@ public sealed class AppState
             Result.PendingVerify = null;
             Phase = JobPhase.Done;
             Result.Notes.Add("Verifica hash interrotta: alcuni file sono confrontati solo per nome, dimensione e data.");
+            Persist();
             AddLog("Verifica annullata.");
         }
         catch (Exception ex) { Phase = JobPhase.Failed; Error = ex.Message; AddLog("Errore: " + ex.Message); }
@@ -178,7 +294,7 @@ public sealed class AppState
         if (IsBusy || Result is not SearchResult r) return;
         _cts = new CancellationTokenSource();
         Phase = JobPhase.Deleting;
-        (Error, HashProgress, LastDelete) = (null, null, null);
+        (Error, HashProgress, LastDelete, LastTransfer) = (null, null, null, null);
         Notify();
         try
         {
@@ -188,6 +304,7 @@ public sealed class AppState
         }
         catch (OperationCanceledException) { Error = "Annullato prima di cancellare: nessun file toccato."; }
         catch (Exception ex) { Error = "Cancellazione non completata: " + ex.Message + " Ripeti l'analisi per vedere quali file restano."; AddLog(Error); }
+        await Task.Run(Persist);
         Phase = JobPhase.Done;
         Notify();
     }
@@ -210,6 +327,7 @@ public sealed class AppState
         Result.PendingVerify = null;
         Result.Notes.Add("Verifica hash saltata: i risultati si basano su nome, dimensione e data.");
         Phase = JobPhase.Done;
+        Persist();
         AddLog("Verifica saltata.");
         Notify();
     }

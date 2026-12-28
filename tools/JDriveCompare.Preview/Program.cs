@@ -61,6 +61,10 @@ sealed class PreviewPlatform(string kind) : IPlatform
             od.Add($"Immagini/Rullino/{name}", d2, fake, t.AddHours(i).AddSeconds(5));
             if (i % 4 == 0) od.Add($"Takeout/Google Foto/Foto del 2024/{name}", data, fake, t.AddHours(i));
         }
+        for (int i = 0; i < 6; i++) g.Add($"Foto/2023/IMG_202305{i + 10}_101010.jpg", new byte[3000 + i * 7], 3_000_000 + i * 7000, t.AddYears(-1).AddDays(i));
+        for (int i = 0; i < 3; i++) od.Add($"SkyDrive camera roll/2023/05/IMG_202305{i + 10}_101010.jpg", new byte[900 + i], 900_000 + i * 1000, t.AddYears(-1).AddDays(i));
+        od.Add("Immagini/WhatsApp Images/IMG-20230304-WA0001.jpg", new byte[77], 77000, t);
+        od.Add("Foto/Battesimo Cristina/IMG_20220911_111111.jpg", new byte[78], 78000, t);
         od.Add("Video/VID_1.mp4", new byte[1234567], 1234567, t);
         return
         [
@@ -87,8 +91,30 @@ sealed class PreviewPlatform(string kind) : IPlatform
     public void SettingsChanged() { }
 }
 
-sealed class MemSource(string id, string name, string hash) : IFileSource
+sealed class MemSource(string id, string name, string hash) : IFileSource, IFileDeleter, IFileFetcher, IFileStore, IFileMover, IWriteAccess, IPreviewSource
 {
+    private bool _ro = id == "gdrive";
+    public async Task<bool> IsReadOnlyAsync(CancellationToken ct) { await Task.Delay(100, ct); return _ro; }
+    public async Task GrantWriteAsync(CancellationToken ct) { await Task.Delay(700, ct); _ro = false; }
+    public bool CanDelete => true; public bool IsPermanent => false; public string TrashNote => $"I file vanno nel Cestino di {name}.";
+    public Task DeleteAsync(string root, IReadOnlyList<FileEntry> files, IProgress<HashProgress>? p, Action<FileEntry> ok, CancellationToken ct) { foreach (var f in files) _f.Remove(PathUtil.Combine(root, f.Path)); return Task.CompletedTask; }
+    // i dati finti sono più corti della dimensione mostrata: si scrive un file sparso
+    public Task DownloadAsync(string root, FileEntry f, string local, CancellationToken ct) => throw new InvalidOperationException("anteprima: copia finta non disponibile");
+    public bool CanStore => true;
+    public Task UploadAsync(string l, string p, CancellationToken ct) => Task.CompletedTask;
+    public Task<FileEntry?> StatAsync(string p, CancellationToken ct) => Task.FromResult<FileEntry?>(null);
+    public Task<long?> FreeSpaceAsync(CancellationToken ct) => Task.FromResult<long?>(null);
+    public bool CanMove => true;
+    public async Task MoveAsync(IReadOnlyList<MoveOp> moves, Action<MoveOp, string?> done, CancellationToken ct)
+    { foreach (var m in moves) { await Task.Delay(20, ct); var v = _f[m.File.Path]; _f.Remove(m.File.Path); _f[m.To] = v; done(m, null); } }
+    public async Task<FilePreview?> PreviewAsync(string root, FileEntry f, CancellationToken ct)
+    {
+        await Task.Delay(300, ct);
+        var hue = f.Size % 360;
+        var svg = $"<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'><rect width='400' height='300' fill='hsl({hue},45%,70%)'/><circle cx='310' cy='70' r='34' fill='#fff6c8'/><path d='M0 300 L130 130 L220 230 L290 160 L400 300Z' fill='hsl({hue},35%,40%)'/></svg>";
+        return new FilePreview(Encoding.UTF8.GetBytes(svg), "image/svg+xml") { Width = id == "gdrive" ? 4000 : 1600, Height = id == "gdrive" ? 3000 : 1200, Url = "https://example.com" };
+    }
+
     private readonly Dictionary<string, (byte[] D, long Size, DateTimeOffset M)> _f = new();
     public void Add(string p, byte[] d, long size, DateTimeOffset m) => _f[p] = (d, size, m);
     public string Id => id;

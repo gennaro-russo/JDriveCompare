@@ -116,6 +116,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         int known = ApplyKnownHashes(r);
         if (known > 0) progress?.Report($"{known:N0} file già verificati in passato e non cambiati: non serve rileggerli.");
         if (o.Verify) r.PendingVerify = PlanSearchVerify(r, A, B, o);
+        SimilarFinder.Run(r);
         return r;
     }
 
@@ -140,20 +141,15 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
 
         // Stessa sorgente (es. Takeout e Rullino entrambi su OneDrive): un file non deve mai trovare se stesso.
         r.SameSource = src.Source.Id == dst.Source.Id;
-        r.IsSelf = (a, b) => ReferenceEquals(a, b)
-            || (a.Id != null && a.Id == b.Id && r.SameSource)
-            || (r.SameSource && PathUtil.FullKey(src.Root, a.Path) == PathUtil.FullKey(dst.Root, b.Path));
+        var pre = r.SameSource ? null : SyncedPrefix(src, dst);
+        r.SetOverlapRules(pre);
         if (r.SameSource)
         {
-            r.InSource = b => PathUtil.RelativeTo(PathUtil.Combine(dst.Root, b.Path), src.Root) != null;
             r.Notes.Add("Sorgente e destinazione sono lo stesso drive: ogni file viene confrontato solo con gli altri file, mai con se stesso. Sono cancellabili solo i file con una copia fuori dalla cartella sorgente; per le copie al suo interno usa Doppioni.");
         }
-        else if (SyncedPrefix(src, dst) is { } pre)
+        else if (pre != null)
         {
             // cartella del PC sincronizzata con OneDrive: il file sul PC e quello nel cloud sono lo stesso file
-            var self = r.IsSelf;
-            r.IsSelf = (a, b) => self(a, b) || PathUtil.FullKey(pre, a.Path) == PathUtil.FullKey(dst.Root, b.Path);
-            r.InSource = b => PathUtil.RelativeTo(PathUtil.Combine(dst.Root, b.Path), pre) != null;
             r.Notes.Add("La cartella del PC è sincronizzata con OneDrive: cancellare un file lì lo cancella anche dal cloud. Conta solo una copia in un'altra cartella.");
         }
 
@@ -258,6 +254,7 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
         await ComputeAsync(r.Source, plan.NeedA, plan.HashType, progress, ct);
         await ComputeAsync(r.Destination, plan.NeedB, plan.HashType, progress, ct);
         ApplySearchVerify(r, plan.HashType);
+        SimilarFinder.Run(r);
         int unread = plan.NeedA.Concat(plan.NeedB).Count(f => !f.Hashes.ContainsKey(plan.HashType));
         if (unread > 0)
             r.Notes.Add($"{unread} file non sono stati letti per intero (cavo o rete interrotti): restano non verificati e fuori dai cancellabili. Ripeti l'analisi.");

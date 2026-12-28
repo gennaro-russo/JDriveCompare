@@ -4,7 +4,7 @@
 @inject NavigationManager Nav
 
 <h1>Confronta i tuoi drive</h1>
-<p class="muted">Controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. L'app cancella solo se lo chiedi tu, e solo file di cui ha verificato una copia identica.</p>
+<p class="muted">Controlla se i file di un drive sono già nell'altro, confronta cartelle e trova i doppioni. L'app cancella solo se lo chiedi tu: file con una copia identica verificata, o foto che hai riconosciuto tu.</p>
 
 @if (Platform.UsesRclone)
 {
@@ -12,6 +12,14 @@
         <span class="ms big c-blue">smartphone</span>
         <b>Posso cancellare i video dal telefono?</b>
         <span>Collega il telefono con il cavo: controlla quali video sono già su OneDrive, senza copiarli sul PC.</span>
+    </button>
+}
+@if (Platform.UsesRclone)
+{
+    <button class="action-card" style="width:100%" @onclick='() => Open("riordina")'>
+        <span class="ms big c-orange">photo_library</span>
+        <b>Riordina le foto di OneDrive</b>
+        <span>Porta foto e video sparsi nelle cartelle dentro Anno/Mese. Vedi prima cosa si sposta e puoi annullare.</span>
     </button>
 }
 <div class="cards3">
@@ -80,13 +88,7 @@
     }
 </section>
 
-@if (State.Result != null)
-{
-    <section class="card clickable" @onclick='() => Nav.NavigateTo("risultati")'>
-        <h2><span class="ms">history</span> Ultima analisi</h2>
-        <p><b>@State.Result.Title</b><br /><span class="muted">@Format.Date(State.Result.When)</span></p>
-    </section>
-}
+<SavedResults Max="3" />
 
 <section class="card tip">
     <h2><span class="ms">lightbulb</span> Foto di Google Takeout su OneDrive</h2>

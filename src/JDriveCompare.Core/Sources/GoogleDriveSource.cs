@@ -5,7 +5,7 @@ using JDriveCompare.Core.Models;
 namespace JDriveCompare.Core.Sources;
 
 /// <summary>Google Drive tramite API v3. Hash nativo: MD5. Serve l'ambito drive.readonly.</summary>
-public sealed class GoogleDriveSource(HttpClient http, IAccessTokenProvider tokens) : HttpDriveSourceBase(http, tokens)
+public sealed partial class GoogleDriveSource(HttpClient http, IAccessTokenProvider tokens) : HttpDriveSourceBase(http, tokens)
 {
     private const string Api = "https://www.googleapis.com/drive/v3";
     private const string FolderMime = "application/vnd.google-apps.folder";

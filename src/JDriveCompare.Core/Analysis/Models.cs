@@ -86,7 +86,15 @@ public sealed class MatchRow
     public MatchStatus Status { get; set; }
     public required FileEntry Source { get; init; }
     public FileEntry? Match { get; set; }
+    /// <summary>File della destinazione che potrebbero essere la stessa foto (il più probabile per primo).</summary>
+    public List<FileEntry> Similar { get; set; } = [];
+    /// <summary>Risposta data dall'utente guardando i due file.</summary>
+    public Verdict Verdict { get; set; }
+    /// <summary>Percorso nella destinazione se l'app l'ha già copiato.</summary>
+    public string? CopiedTo { get; set; }
 }
+
+public enum Verdict { None, Same, Different }
 
 public sealed class VerifyPlan
 {
@@ -100,7 +108,9 @@ public sealed class VerifyPlan
 
 public abstract class AnalysisResult
 {
-    public DateTimeOffset When { get; } = DateTimeOffset.Now;
+    public DateTimeOffset When { get; init; } = DateTimeOffset.Now;
+    /// <summary>Nome con cui è salvata su disco.</summary>
+    public string? StoreId { get; set; }
     public string? HashUsed { get; set; }
     public VerifyPlan? PendingVerify { get; set; }
     public bool Verified { get; set; }
@@ -120,6 +130,19 @@ public sealed class SearchResult : AnalysisResult
     public bool SameSource { get; set; }
     /// <summary>La copia sta dentro la cartella sorgente: cancellando entrambe non resterebbe nulla.</summary>
     internal Func<FileEntry, bool> InSource { get; set; } = _ => false;
+
+    /// <summary>Regole per non scambiare un file con se stesso quando le due parti si sovrappongono.</summary>
+    internal void SetOverlapRules(string? syncedPrefix)
+    {
+        SyncedPrefix = syncedPrefix;
+        IsSelf = (a, b) => ReferenceEquals(a, b)
+            || (a.Id != null && a.Id == b.Id && SameSource)
+            || (SameSource && PathUtil.FullKey(Source.Root, a.Path) == PathUtil.FullKey(Destination.Root, b.Path))
+            || (syncedPrefix != null && PathUtil.FullKey(syncedPrefix, a.Path) == PathUtil.FullKey(Destination.Root, b.Path));
+        var inside = SameSource ? Source.Root : syncedPrefix;
+        InSource = inside == null ? _ => false : b => PathUtil.RelativeTo(PathUtil.Combine(Destination.Root, b.Path), inside) != null;
+    }
+    internal string? SyncedPrefix { get; private set; }
     /// <summary>File della sorgente il cui percorso non è unico: mai nelle liste da cancellare.</summary>
     public HashSet<FileEntry> AmbiguousSources { get; } = new(ReferenceEqualityComparer.Instance);
     public override string Kind => "cerca";
@@ -129,7 +152,21 @@ public sealed class SearchResult : AnalysisResult
         (r.Status == MatchStatus.IdenticalHash || (acceptUnverified && r.Status == MatchStatus.NameSizeDate))
         && r.Source.Size > 0 && r.Match != null && !InSource(r.Match) && !AmbiguousSources.Contains(r.Source));
 
-    public IEnumerable<MatchRow> ToCopy => Rows.Where(r => r.Status is MatchStatus.Missing or MatchStatus.ContentDifferent);
+    public IEnumerable<MatchRow> ToCopy => Rows.Where(r => r.Status is MatchStatus.Missing or MatchStatus.ContentDifferent
+        && r.CopiedTo == null && r.Verdict != Verdict.Same);
+
+    private bool Usable(MatchRow r) => r.Source.Size > 0 && r.CopiedTo == null && !AmbiguousSources.Contains(r.Source);
+
+    /// <summary>File con un possibile gemello, ancora da guardare uno a uno.</summary>
+    public IEnumerable<MatchRow> ToReview => Rows.Where(r => r.Status != MatchStatus.IdenticalHash && r.Verdict == Verdict.None && r.Similar.Count > 0 && Usable(r));
+
+    /// <summary>File che l'utente ha riconosciuto come la stessa foto, anche se il contenuto non è identico.</summary>
+    public IEnumerable<MatchRow> ConfirmedSame => Rows.Where(r => r.Status != MatchStatus.IdenticalHash && r.Verdict == Verdict.Same
+        && r.Match != null && !InSource(r.Match) && Usable(r));
+
+    /// <summary>File da portare nella destinazione: quelli senza gemelli e quelli che l'utente ha detto diversi.</summary>
+    public IEnumerable<MatchRow> Transferable(bool alsoUnreviewed) => Rows.Where(r => r.Status != MatchStatus.IdenticalHash && r.Verdict != Verdict.Same
+        && Usable(r) && (r.Verdict == Verdict.Different || r.Similar.Count == 0 || alsoUnreviewed));
 }
 
 public enum CompareStatus { SameHash, SameSizeDate, SameSize, SizeDifferent, ContentDifferent, OnlyInA, OnlyInB, Ambiguous }
