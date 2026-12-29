@@ -42,6 +42,29 @@ public sealed partial class TakeoutZipSource(IFileSource inner, ConnectionManage
         return p is { Length: 3 } ? (p[1], f.Path[(p[1].Length + 1)..]) : ("", f.Path);
     }
 
+    [GeneratedRegex(@"^(?<s>takeout-.*?)-(?<n>\d{3})(?: ?\(\d+\))?\.zip$", RegexOptions.IgnoreCase)]
+    private static partial Regex Part();
+
+    /// <summary>Numeri saltati nella serie -001, -002… Se manca proprio l'ultimo non si può sapere.</summary>
+    public static List<string> MissingParts(IEnumerable<string> names) => names.Select(n => Part().Match(n)).Where(m => m.Success)
+        .GroupBy(m => m.Groups["s"].Value.ToLowerInvariant()).SelectMany(g =>
+        {
+            var have = g.Select(m => int.Parse(m.Groups["n"].Value)).ToHashSet();
+            return Enumerable.Range(1, have.Max()).Where(i => !have.Contains(i)).Select(i => $"{g.First().Groups["s"].Value}-{i:000}.zip");
+        }).ToList();
+
+    /// <summary>Cartella del PC che contiene zip di Takeout e nessuna foto: vanno letti dentro.</summary>
+    public static bool LooksLikeZips(string folder)
+    {
+        try
+        {
+            var n = Directory.EnumerateFiles(folder).Select(f => Path.GetFileName(f)!).ToList();
+            return n.Any(f => f.StartsWith("takeout", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                && !n.Any(f => MediaTypes.Extensions.Contains(Path.GetExtension(f).TrimStart('.')));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+    }
+
     private static bool IsGooglePhotos(string inside) =>
         inside.Split('/') is { Length: > 2 } p && (p[1].Equals("Google Foto", StringComparison.OrdinalIgnoreCase) || p[1].Equals("Google Photos", StringComparison.OrdinalIgnoreCase));
 
@@ -81,6 +104,8 @@ public sealed partial class TakeoutZipSource(IFileSource inner, ConnectionManage
             throw new InvalidOperationException(all.Any(f => f.LowerName.StartsWith("takeout") && f.Extension is "tgz" or "gz")
                 ? "Gli archivi di Takeout sono in formato .tgz: rifai l'esportazione scegliendo .zip."
                 : $"Nessun archivio «takeout-….zip» in {inner.DisplayPath(root)}. Se gli zip hanno un altro nome, scegli la cartella che li contiene.");
+        if (MissingParts(zips.Select(z => z.Name)) is { Count: > 0 } gaps)
+            ctx.Warnings.Add($"Mancano {gaps.Count} parti dell'esportazione ({string.Join(", ", gaps.Take(5))}{(gaps.Count > 5 ? "…" : "")}): scaricale e ripeti l'analisi prima di cancellare da Google Foto.");
         var res = new List<FileEntry>();
         int i = 0;
         foreach (var z in zips.OrderBy(z => z.Path, StringComparer.OrdinalIgnoreCase))

@@ -1,7 +1,7 @@
 {
- "version": "1.7.2",
- "build": 14,
- "notes": "Zip di Takeout: se l'esportazione contiene anche altri servizi Google, vengono considerati solo i file di Google Foto.",
+ "version": "1.7.3",
+ "build": 15,
+ "notes": "Se scegli una cartella del PC con gli zip di Takeout, l'app legge da sola le foto dentro gli archivi. Avvisa se manca una parte della serie.",
  "files": [
   {
    "path": "Accessibility.dll",
@@ -20,27 +20,27 @@
   },
   {
    "path": "JDriveCompare.Core.dll",
-   "sha256": "7b5f6b43fa448171fb2dadf0b56d54597d515b33f2649043e34caeefa03e9735",
-   "size": 438272
+   "sha256": "f2c7a1bc051f2b3dabc7bad47e6413f7665a4fee2f00a5b6286e9eb69b3c422f",
+   "size": 442368
   },
   {
    "path": "JDriveCompare.UI.dll",
-   "sha256": "38112c368d85fcf5e4eaa4f5f9c78d05579033200c9c43224f3ed7b678789ed9",
-   "size": 262656
+   "sha256": "3804754d87b9586589315d660fe4000c028fafa4a9176be5d48f03a6dcd366ba",
+   "size": 263168
   },
   {
    "path": "JDriveCompare.deps.json",
-   "sha256": "3d6cfbec3626b8fe9f8190f514a737b9892d31d71d40fd708bd6916ed40c86b5",
+   "sha256": "892abacb6b0f6b0df9dd3d31ba1a684bfe8b991497c40871c7c83bdd5d83787e",
    "size": 61194
   },
   {
    "path": "JDriveCompare.dll",
-   "sha256": "5eae1d0ae622349b1973f1220cf4210e69b105f7319f4f620c817f8647360abd",
+   "sha256": "cc1d0bb38003c8c1921cc83f862de76951fbd6c37dbd649e8a568a5b940ec75e",
    "size": 53248
   },
   {
    "path": "JDriveCompare.exe",
-   "sha256": "21545576ebd292b10e5aa6b8d123f1f7ce92304b70cb62ee7d310263ada07409",
+   "sha256": "f6d37a91679f5e30fb3f9832c5eda17b26b512529862d09a7bc2ad6be0bff9ec",
    "size": 184320
   },
   {

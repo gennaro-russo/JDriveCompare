@@ -139,6 +139,15 @@ public class TakeoutZipTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => new TakeoutZipSource(new CloudZips(Directory.CreateTempSubdirectory().FullName)).ListFilesAsync("", new ListContext(), null, default));
     }
 
+    [Fact]
+    public void MissingParts_AndFolderDetection()
+    {
+        Assert.Equal(["takeout-20261229T074144Z-1-002.zip", "takeout-20261229T074144Z-1-004.zip"],
+            TakeoutZipSource.MissingParts(["takeout-20261229T074144Z-1-001.zip", "takeout-20261229T074144Z-1-003 (1).zip", "takeout-20261229T074144Z-1-005.zip", "altro.zip", "takeout-20251124T1Z-001.zip"]));
+        Assert.False(TakeoutZipSource.LooksLikeZips(_t)); Sample(); Assert.True(TakeoutZipSource.LooksLikeZips(_t));
+        File.WriteAllBytes(Path.Combine(_t, "a.JPG"), [1]); Assert.False(TakeoutZipSource.LooksLikeZips(_t)); Assert.False(TakeoutZipSource.LooksLikeZips(_t + "/no"));
+    }
+
     [Theory]
     [InlineData("IMG.jpg.json", "IMG.jpg")] [InlineData("IMG.jpg.supplemental-metadata.json", "IMG.jpg")] [InlineData("IMG.jpg.supplemental-metadata(2).json", "IMG(2).jpg")]
     [InlineData("IMG.jpg(1).json", "IMG(1).jpg")] [InlineData("PXL_20230101_101010123.jpg.supplemental-me.json", "PXL_20230101_101010123.jpg")] [InlineData("IMG.jpg.json", "IMG-modificato.jpg")] [InlineData("a.b.HEIC.suppl.json", "A.b.heic")]

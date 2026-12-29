@@ -249,6 +249,14 @@ else
         var notes = new List<string>();
         try
         {
+            // zip di Takeout scelti come cartella normale: si passa da soli alla lettura dentro gli archivi
+            if (Kind == JobKind.Cerca && _a.Option is { IsTakeout: false } && !_a.Option.Source.IsRemote && TakeoutZipSource.LooksLikeZips(_a.Path)
+                && _sources.FirstOrDefault(s => s.Id == TakeoutZipSource.Prefix + _a.Option.Id) is { } zip)
+            {
+                _a = _a with { Option = zip };
+                _takeout = false;
+                notes.Add("La cartella contiene zip di Takeout: l'app legge le foto dentro gli archivi, senza estrarli.");
+            }
             (la, var na) = await Platform.ResolveAsync(_a.ToLocation(), _sources, default);
             if (na != null) notes.Add(na);
             if (two)
