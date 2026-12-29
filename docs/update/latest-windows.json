@@ -1,7 +1,7 @@
 {
- "version": "1.7.1",
- "build": 13,
- "notes": "Google Foto: legge gli zip di Google Takeout senza estrarli, mappa ogni file con nome, dimensione e hash, copia su OneDrive ciò che manca e dice mese per mese cosa puoi cancellare.",
+ "version": "1.7.2",
+ "build": 14,
+ "notes": "Zip di Takeout: se l'esportazione contiene anche altri servizi Google, vengono considerati solo i file di Google Foto.",
  "files": [
   {
    "path": "Accessibility.dll",
@@ -20,27 +20,27 @@
   },
   {
    "path": "JDriveCompare.Core.dll",
-   "sha256": "c9e5fc97271dfa54f6d92f17213c13f50a16a76aa66ecb25bbf6ee9671538204",
+   "sha256": "7b5f6b43fa448171fb2dadf0b56d54597d515b33f2649043e34caeefa03e9735",
    "size": 438272
   },
   {
    "path": "JDriveCompare.UI.dll",
-   "sha256": "ecbd8bb06ee02a25ba2fbcbde7267c994ac04644bdd561fdaf82087238b61b68",
+   "sha256": "38112c368d85fcf5e4eaa4f5f9c78d05579033200c9c43224f3ed7b678789ed9",
    "size": 262656
   },
   {
    "path": "JDriveCompare.deps.json",
-   "sha256": "34402d8eacb2f7c13b068cdd556ea7f328ff518ef4551566d679bce6565518c9",
+   "sha256": "3d6cfbec3626b8fe9f8190f514a737b9892d31d71d40fd708bd6916ed40c86b5",
    "size": 61194
   },
   {
    "path": "JDriveCompare.dll",
-   "sha256": "6322652b7d9cc745c7299bef4a251f1efe601a3f8c2b69b33687a3e57b8e91c8",
+   "sha256": "5eae1d0ae622349b1973f1220cf4210e69b105f7319f4f620c817f8647360abd",
    "size": 53248
   },
   {
    "path": "JDriveCompare.exe",
-   "sha256": "d76f5072adc16685ae0a60d8bc7ece1b73801c6ae674b7b000c1c9f3610af982",
+   "sha256": "21545576ebd292b10e5aa6b8d123f1f7ce92304b70cb62ee7d310263ada07409",
    "size": 184320
   },
   {

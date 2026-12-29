@@ -42,6 +42,9 @@ public sealed partial class TakeoutZipSource(IFileSource inner, ConnectionManage
         return p is { Length: 3 } ? (p[1], f.Path[(p[1].Length + 1)..]) : ("", f.Path);
     }
 
+    private static bool IsGooglePhotos(string inside) =>
+        inside.Split('/') is { Length: > 2 } p && (p[1].Equals("Google Foto", StringComparison.OrdinalIgnoreCase) || p[1].Equals("Google Photos", StringComparison.OrdinalIgnoreCase));
+
     private static FileEntry ZipOf(FileEntry f)
     {
         var p = f.Id!.Split('\n');
@@ -93,6 +96,9 @@ public sealed partial class TakeoutZipSource(IFileSource inner, ConnectionManage
                 if (MediaTypes.Extensions.Contains(f.Extension)) res.Add(f);
             }
         }
+        // un'esportazione può contenere anche Drive, Gmail e altro: qui interessa solo Google Foto
+        var photos = res.Where(f => IsGooglePhotos(Split(f).Inside)).ToList();
+        if (photos.Count > 0) res = photos;
         progress?.Report($"{zips.Count} archivi, {res.Count:N0} foto e video.");
         return res;
     }, ct);

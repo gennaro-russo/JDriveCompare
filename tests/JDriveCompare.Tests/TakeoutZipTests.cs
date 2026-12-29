@@ -29,7 +29,7 @@ public class TakeoutZipTests
 
     private void Sample()
     {
-        Zip("takeout-20240101T000000Z-001.zip", (Y + "DSC1.jpg", R(1, 5_000_000)), (Y + "IMG_20230510_101010.jpg", R(2, 3_000_000)), (Y + "DSC2.jpg", R(3, 2_000_000)), ("Takeout/archive_browser.html", "x"));
+        Zip("takeout-20240101T000000Z-001.zip", (Y + "DSC1.jpg", R(1, 5_000_000)), (Y + "IMG_20230510_101010.jpg", R(2, 3_000_000)), (Y + "DSC2.jpg", R(3, 2_000_000)), ("Takeout/archive_browser.html", "x"), ("Takeout/Drive/Matrimonio/x.jpg", R(50, 700)));
         // il json di DSC1 è nell'altro archivio
         Zip("takeout-20240101T000000Z-002.zip", (Y + "DSC1.jpg.supplemental-metadata.json", Json(new(2023, 6, 15, 10, 0, 0))), (Y + "DSC2.jpg.json", Json(new(2023, 6, 20, 10, 0, 0))),
             (Y + "DSC3(1).jpg", R(4, 1000)), (Y + "DSC3.jpg.supplemental-metadata(1).json", Json(new(2023, 7, 1, 10, 0, 0))), (Y + "DSC3.jpg.supplemental-metadata.json", Json(new(1999, 7, 1, 10, 0, 0))));
