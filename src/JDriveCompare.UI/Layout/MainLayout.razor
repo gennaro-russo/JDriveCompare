@@ -16,7 +16,7 @@
             <span class="title">JDriveCompare</span>
             @if (State.IsBusy)
             {
-                <a class="busy-pill" href="@(State.Phase is JobPhase.Organizing ? "riordina" : State.Phase is JobPhase.Deleting or JobPhase.Transferring ? "risultati" : "analisi")"><span class="spinner small"></span> Lavoro in corso</a>
+                <a class="busy-pill" href="@(State.Phase is JobPhase.Guided ? "googlefoto" : State.Phase is JobPhase.Organizing ? "riordina" : State.Phase is JobPhase.Deleting or JobPhase.Transferring ? "risultati" : "analisi")"><span class="spinner small"></span> Lavoro in corso</a>
             }
         </header>
         <main class="content">

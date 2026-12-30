@@ -109,6 +109,8 @@ public sealed class VerifyPlan
 public abstract class AnalysisResult
 {
     public DateTimeOffset When { get; init; } = DateTimeOffset.Now;
+    /// <summary>Quando è stato ricontrollato, dopo copie e spostamenti, che ogni copia ci sia davvero.</summary>
+    public DateTimeOffset? CheckedAt { get; set; }
     /// <summary>Nome con cui è salvata su disco.</summary>
     public string? StoreId { get; set; }
     public string? HashUsed { get; set; }

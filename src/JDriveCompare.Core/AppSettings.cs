@@ -36,6 +36,8 @@ public sealed class AppSettings
     public List<string> ExcludedFolders { get; set; } = [.. Sources.ListContext.DefaultExcludedFolders];
     /// <summary>Cartelle protette (true) o liberate dall'utente (false). Chiave: sorgente|percorso.</summary>
     public Dictionary<string, bool> FolderRules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Mesi che l'utente ha già cancellato da Google Foto («2024-06» → quando).</summary>
+    public Dictionary<string, DateTimeOffset> GoogleDone { get; set; } = new();
     public List<string> RecentPaths { get; set; } = [];
     public List<SavedJob> Jobs { get; set; } = [];
 

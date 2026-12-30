@@ -213,6 +213,8 @@ public sealed partial class TakeoutZipSource(IFileSource inner, ConnectionManage
         return ((Side().Match(s) is { Success: true } x ? x.Groups["p"].Value : s).ToLowerInvariant(), n);
     }
 
+    internal static bool IsEdited(string photo) => Edited().IsMatch(Num().Replace(Path.GetFileNameWithoutExtension(photo), ""));
+
     /// <summary>Da «IMG(1).jpg» a («img.jpg», «1»). Le foto modificate usano il file dell'originale.</summary>
     internal static (string Name, string N) PhotoKey(string photo)
     {

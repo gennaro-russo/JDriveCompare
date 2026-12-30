@@ -48,6 +48,7 @@ public sealed class ResultStore(string dir)
         public List<F> Files { get; set; } = [];
         public List<Row> Rows { get; set; } = [];
         public List<string>? Apps { get; set; }
+        public DateTimeOffset? Checked { get; set; }
         public List<int> Ambiguous { get; set; } = [];
         public List<int[]> Groups { get; set; } = [];
     }
@@ -58,7 +59,7 @@ public sealed class ResultStore(string dir)
     {
         lock (_lock)
         {
-            var d = new Doc { Kind = r.Kind, Title = r.Title, When = r.When, Hash = r.HashUsed, Verified = r.Verified, Notes = [.. r.Notes], Summary = Describe(r) };
+            var d = new Doc { Kind = r.Kind, Title = r.Title, When = r.When, Hash = r.HashUsed, Checked = r.CheckedAt, Verified = r.Verified, Notes = [.. r.Notes], Summary = Describe(r) };
             if (r.PendingVerify != null) d.Notes.Add("La verifica del contenuto non era finita: ripeti l'analisi dalla Home, i file già verificati non vengono riletti.");
             var ix = new Dictionary<FileEntry, int>(ReferenceEqualityComparer.Instance);
             int Ix(FileEntry? f)
@@ -160,7 +161,7 @@ public sealed class ResultStore(string dir)
             foreach (var g in d.Groups) p.Groups.Add(new DuplicateGroup { Criterion = d.Hash != null ? "hash " + d.Hash : "nome + dimensione", Files = g.Select(i => files[i]).ToList() });
             r = p;
         }
-        (r.HashUsed, r.Verified, r.StoreId) = (d.Hash, d.Verified, id);
+        (r.HashUsed, r.Verified, r.StoreId, r.CheckedAt) = (d.Hash, d.Verified, id, d.Checked);
         r.Notes.AddRange(d.Notes);
         return r;
     }

@@ -116,8 +116,8 @@ sealed class MemSource(string id, string name, string hash) : IFileSource, IFile
     // i dati finti sono più corti della dimensione mostrata: si scrive un file sparso
     public Task DownloadAsync(string root, FileEntry f, string local, CancellationToken ct) => throw new InvalidOperationException("anteprima: copia finta non disponibile");
     public bool CanStore => true;
-    public Task UploadAsync(string l, string p, CancellationToken ct) => Task.CompletedTask;
-    public Task<FileEntry?> StatAsync(string p, CancellationToken ct) => Task.FromResult<FileEntry?>(null);
+    public Task UploadAsync(string l, string p, CancellationToken ct) { var d = File.ReadAllBytes(l); lock (_f) _f[p] = (d, d.Length, DateTimeOffset.Now); return Task.CompletedTask; }
+    public Task<FileEntry?> StatAsync(string p, CancellationToken ct) { lock (_f) { if (!_f.TryGetValue(p, out var v)) return Task.FromResult<FileEntry?>(null); var e = new FileEntry { Path = p, Size = v.Size }; e.Hashes[hash] = H(v.D, hash); return Task.FromResult<FileEntry?>(e); } }
     public Task<long?> FreeSpaceAsync(CancellationToken ct) => Task.FromResult<long?>(null);
     public bool CanMove => true;
     public async Task MoveAsync(IReadOnlyList<MoveOp> moves, Action<MoveOp, string?> done, CancellationToken ct)

@@ -268,3 +268,10 @@ h1:focus { outline: none; }
 .month.year { background: var(--surface2); justify-content: space-between; min-height: 36px; }
 
 .hash { font-family: Consolas, monospace; overflow-wrap: anywhere; user-select: text; }
+
+/* percorso guidato */
+.step { display: flex; align-items: center; gap: 12px; margin: 8px 0; color: var(--muted); }
+.step.now { color: var(--text); font-weight: 600; }
+.guide { padding: 6px 16px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--primary) 5%, transparent); }
+.guide textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13.5px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); resize: vertical; margin-bottom: 10px; }
+@media (max-width: 560px) { .month { flex-wrap: wrap; } .month .nowrap { white-space: normal; } .month small { order: 5; flex-basis: 100%; padding-left: 34px; } }

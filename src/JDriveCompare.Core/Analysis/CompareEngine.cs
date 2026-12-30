@@ -284,7 +284,9 @@ public sealed class CompareEngine(ConnectionManager? net = null, string? cacheDi
     {
         if (r.Source.Source is not IDateSource d) return;
         var todo = new List<FileEntry>();
-        foreach (var f in r.Rows.Select(x => x.Source).Where(f => f.Taken == null && PhotoDates.FromName(f.Name) == null))
+        foreach (var f in r.Rows.Select(x => x.Source)
+                     // dagli zip sul PC si leggono tutte: è la data con cui Google Foto mostra la foto
+                     .Where(f => f.Taken == null && (!r.Source.Source.IsRemote || PhotoDates.FromName(f.Name) == null)))
             if (long.TryParse(_hashes?.Get(r.Source, f, "scatto"), out var s)) f.Taken = DateTimeOffset.FromUnixTimeSeconds(s); else todo.Add(f);
         if (todo.Count == 0) return;
         progress?.Report($"Leggo le date di scatto di {todo.Count:N0} file…");

@@ -1,0 +1,116 @@
+@page "/googlefoto"
+@implements IDisposable
+@inject AppState State
+@inject IPlatform Platform
+
+<h1>Svuota Google Foto in sicurezza</h1>
+@if (State.Phase == JobPhase.Guided && !_recheck)
+{
+    <section class="card">
+        @for (int i = 0; i < Steps.Length; i++)
+        {
+            var n = i;
+            <p class="step @(n == (int)State.Step ? "now" : "")">
+                @if (n < (int)State.Step) { <span class="ms c-green">check_circle</span> }
+                else if (n == (int)State.Step) { <span class="spinner small"></span> }
+                else { <span class="ms faint">radio_button_unchecked</span> }
+                <span>@Steps[n]</span>
+            </p>
+        }
+        <ProgressBar P="State.HashProgress" />
+        <p class="muted ellipsis">@State.Log.LastOrDefault()</p>
+        <p class="muted small">Lascia il PC acceso. Puoi interrompere quando vuoi: ripartendo, l'app non rifà ciò che ha già fatto.</p>
+        <button class="btn" @onclick="State.Cancel"><span class="ms">stop</span> Interrompi</button>
+    </section>
+}
+else
+{
+    @if (State.Error != null) { <p class="note err"><span class="ms">error</span> @State.Error</p> }
+    @if (State.Flow is { Result: not null } f && ReferenceEquals(f.Result, State.Result))
+    {
+        <section class="card ok">
+            <p><span class="ms c-green">task_alt</span> <b>@Format.Count(f.Result!.Rows.Count(MonthReport.IsSafe)) di @Format.Count(f.Result.Rows.Count) foto e video sono al sicuro su @f.Result.Destination.Source.DisplayName.</b></p>
+            <ul>
+                @if (f.Transfer is { } t) { <li>Copiati ora: @Format.Count(t.Copied) (@Format.Bytes(t.Bytes))@(t.AlreadyThere > 0 ? $"; {Format.Count(t.AlreadyThere)} c'erano già" : "")</li> }
+                @if (f.Organize is { } og) { <li>Spostati in Anno/Mese: @Format.Count(og.Moved). Puoi annullare da <a href="riordina">Riordina</a>.</li> }
+                @if (f.LeftInNamed > 0) { <li>@Format.Count(f.LeftInNamed) sono in cartelle con un nome tuo e restano lì.</li> }
+                @foreach (var k in (f.Transfer?.Kept.GroupBy(k => k.Why) ?? [])) { <li class="err">Non copiati, @Format.Count(k.Count()): @k.Key</li> }
+                @foreach (var k in (f.Organize?.Kept.GroupBy(k => k.Why) ?? [])) { <li>Non spostati, @Format.Count(k.Count()): @k.Key</li> }
+                @foreach (var p in f.Problems) { <li class="err">@p</li> }
+            </ul>
+        </section>
+    }
+    @if (Zip is { } z)
+    {
+        <MonthPanel Result="z" OnPick="Fix" />
+        <p><a href="risultati">Vedi tutti i file e la mappa degli zip</a></p>
+    }
+    <section class="card">
+        <h2><span class="ms">play_circle</span> @(Zip != null ? "Riesegui" : "Un solo pulsante, cinque passaggi")</h2>
+        @if (Zip == null)
+        {
+            <ol class="muted">@foreach (var s in Steps) { <li>@s</li> }</ol>
+            <p>Non cancella nulla, né su OneDrive né su Google Foto. Alla fine ti dice quali mesi puoi cancellare.</p>
+        }
+        <LocationPicker Label="Dove sono gli zip di Takeout" Sources="_zips" @bind-Value="_a" />
+        <label class="toggle"><input type="checkbox" @bind="_copy" /><span><b>Copia su OneDrive le foto che mancano</b><br /><small class="muted">In Anno/Mese. Comprese quelle simili ma non identiche: meglio una versione in più che una foto persa.</small></span></label>
+        <label class="toggle"><input type="checkbox" @bind="_org" /><span><b>Riordina in Anno/Mese quelle già presenti</b><br /><small class="muted">Usa la data di Google Foto. Sposta solo le foto nelle cartelle di telefono e app; si può annullare.</small></span></label>
+        @if (_org)
+        {
+            <label class="toggle"><input type="checkbox" @bind="_named" /><span><b>Anche dalle cartelle con un nome tuo</b><br /><small class="muted">Per esempio «Battesimo Cristina». Di solito conviene lasciarle come sono.</small></span></label>
+        }
+        <div class="field"><label>Cartella di Anno/Mese</label><input @bind="_base" placeholder="automatica: quella che usi già" /></div>
+        @if (_err != null) { <p class="err">@_err</p> }
+        <button class="btn primary big" disabled="@(State.IsBusy || _a?.IsValid != true || _dst == null)" @onclick="Start"><span class="ms">play_arrow</span> Avvia</button>
+    </section>
+}
+
+@code {
+    [Inject] private NavigationManager Nav { get; set; } = null!;
+    private static readonly string[] Steps = ["Leggo gli zip e OneDrive", "Verifico il contenuto di ogni foto", "Copio su OneDrive ciò che manca", "Riordino in Anno/Mese", "Ricontrollo che ogni foto ci sia davvero"];
+    private List<SourceOption> _all = [], _zips = [];
+    private PickedLocation? _a;
+    private SourceOption? _dst;
+    private bool _copy = true, _org = true, _named, _recheck;
+    private string _base = "";
+    private string? _err;
+    private SearchResult? Zip => State.Result is SearchResult s && s.Source.Source.Id.StartsWith(TakeoutZipSource.Prefix) ? s : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnChanged;
+        try
+        {
+            _all = (await Platform.GetSourcesAsync(default)).ToList();
+            _zips = _all.Where(s => s.IsTakeout).ToList();
+            _dst = _all.FirstOrDefault(s => s.IsOneDrive);
+            // se sul disco c'è una cartella con gli zip si parte da quella
+            var pc = _zips.FirstOrDefault(s => !s.Source.IsRemote);
+            var dir = new[] { @"C:\Takeout", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Takeout"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads") }
+                .FirstOrDefault(TakeoutZipSource.LooksLikeZips);
+            if (pc != null && dir != null) _a = new(pc, dir);
+            else if (_zips.FirstOrDefault(s => s.Source.IsRemote) is { } cloud) _a = new(cloud, "");
+            if (_dst == null) _err = "OneDrive non è collegato: controlla le Impostazioni.";
+        }
+        catch (Exception ex) { _err = ex.Message; }
+    }
+
+    private void OnChanged()
+    {
+        // il ricontrollo di un mese si vede dentro il mese, non al posto della pagina
+        _recheck = State.Phase == JobPhase.Guided && State.Step == FlowStep.Check && Zip?.CheckedAt != null;
+        InvokeAsync(StateHasChanged);
+    }
+    public void Dispose() => State.Changed -= OnChanged;
+
+    private void Fix(List<MatchRow> rows) { State.Preselect = rows; Nav.NavigateTo("risultati"); }
+
+    private async Task Start()
+    {
+        _err = null;
+        Location src;
+        try { (src, _) = await Platform.ResolveAsync(_a!.ToLocation(), _all, default); }
+        catch (Exception ex) { _err = "Non riesco a controllare la cartella: " + ex.Message; return; }
+        await State.RunGoogleFlowAsync(src, new Location(_dst!.Source, ""), new FlowOptions { Copy = _copy, Organize = _org, NamedFolders = _named, PhotoBase = _base.Trim().Length > 0 ? _base.Trim() : null });
+    }
+}

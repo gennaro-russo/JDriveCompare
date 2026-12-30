@@ -139,6 +139,68 @@ public class TakeoutZipTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => new TakeoutZipSource(new CloudZips(Directory.CreateTempSubdirectory().FullName)).ListFilesAsync("", new ListContext(), null, default));
     }
 
+    private GooglePhotosFlow Flow(List<FlowStep> steps) => new(new CompareEngine(null, _t + "/cache"), null) { TempDir = _t + "/tmp", CopyLogDir = _t + "/log", JournalDir = _t + "/j", Step = steps.Add };
+
+    [Fact]
+    public async Task GuidedFlow_CopiesOrganizesAndChecks()
+    {
+        Sample();
+        var z = new TakeoutZipSource(new CloudZips(_t));
+        var o = Dest();
+        o.F["SkyDrive camera roll/2020/01/x.jpg"] = (R(60, 90), DateTimeOffset.UnixEpoch, null, "x");
+        var a = o.F["Foto/a.jpg"]; var b = o.F["Foto/b.jpg"];
+        o.F.Remove("Foto/a.jpg"); o.F.Remove("Foto/b.jpg");
+        o.F["Immagini/Camera/boh.jpg"] = a;                 // DSC1: giugno 2023 secondo Google
+        o.F["Foto/Battesimo Cristina/b.jpg"] = b;            // nome proprio: resta
+        var steps = new List<FlowStep>(); var rep = new FlowReport();
+        await Flow(steps).RunAsync(rep, new Location(z, ""), new Location(o, ""), new FlowOptions(), null, null, default);
+        Assert.Equal(Enum.GetValues<FlowStep>(), steps);
+        Assert.Equal("SkyDrive camera roll", rep.PhotoBase);
+        Assert.Equal((2, 1, 1), (rep.Transfer!.Copied, rep.Organize!.Moved, rep.LeftInNamed));
+        Assert.Contains("SkyDrive camera roll/2023/06/boh.jpg", o.F.Keys); Assert.Contains("SkyDrive camera roll/2023/06/DSC2.jpg", o.F.Keys);
+        Assert.Contains("Foto/Battesimo Cristina/b.jpg", o.F.Keys); Assert.DoesNotContain("Immagini/Camera/boh.jpg", o.F.Keys);
+        var r = rep.Result!;
+        Assert.NotNull(r.CheckedAt); Assert.All(MonthReport.Build(r), m => Assert.Equal(0, m.Left));
+        Assert.Equal("SkyDrive camera roll/2023/06/boh.jpg", r.Rows.Single(x => x.Source.Name == "DSC1.jpg").Match!.Path);
+
+        // ripetuto non fa più nulla
+        rep = new FlowReport();
+        await Flow(steps).RunAsync(rep, new Location(new TakeoutZipSource(new CloudZips(_t)), ""), new Location(o, ""), new FlowOptions(), null, null, default);
+        Assert.Null(rep.Transfer); Assert.Null(rep.Organize);
+
+        // una copia sparisce, un'altra viene rovinata: il ricontrollo se ne accorge e i mesi non sono più pronti
+        r = rep.Result!;
+        o.F.Remove("SkyDrive camera roll/2023/06/boh.jpg");
+        o.F["Foto/Battesimo Cristina/b.jpg"] = b with { D = new byte[b.D.Length] };
+        var st = new ResultStore(_t + "/r"); st.Save(r); r = (SearchResult)st.Load(r.StoreId!, (i, _) => i == "o" ? o : z);
+        Assert.NotNull(r.CheckedAt);
+        await GooglePhotosFlow.CheckAsync(r, null, null, default);
+        Assert.Equal([(7, 0), (6, 1), (5, 1)], MonthReport.Build(r).Select(m => (m.Month, m.Left)));
+    }
+
+    [Fact]
+    public async Task GuidedFlow_NoSpaceOrNothingOn_StillReportsTruth()
+    {
+        Sample();
+        var o = Dest(); o.Free = 1000; int before = o.F.Count;
+        var rep = new FlowReport();
+        await Flow([]).RunAsync(rep, new Location(new TakeoutZipSource(new CloudZips(_t)), ""), new Location(o, ""), new FlowOptions(), null, null, default);
+        Assert.Contains(rep.Problems, p => p.Contains("Copia non eseguita"));
+        Assert.Equal(before, o.F.Count);
+        Assert.Equal(2, rep.Result!.Rows.Count(x => !MonthReport.IsSafe(x)));
+        rep = new FlowReport();
+        await Flow([]).RunAsync(rep, new Location(new TakeoutZipSource(new CloudZips(_t)), ""), new Location(Dest(), ""), new FlowOptions { Copy = false, Organize = false }, null, null, default);
+        Assert.Null(rep.Transfer); Assert.Null(rep.Organize); Assert.NotNull(rep.Result!.CheckedAt);
+    }
+
+    [Fact]
+    public void ExpectedCount_IgnoresAlbumsEditedAndMotion()
+    {
+        MatchRow W(string p, string h) { var f = new FileEntry { Path = "t.zip/" + p, Size = 5, Id = "x\nt.zip\n9" }; f.Hashes["quickxor"] = h; return new MatchRow { Source = f }; }
+        var m = new MonthLine(2023, 6, [W(Y + "a.jpg", "1"), W("Takeout/Google Foto/Album/a.jpg", "1"), W(Y + "a-modificato.jpg", "2"), W(Y + "b.HEIC", "3"), W(Y + "b.MOV", "4"), W(Y + "c.mp4", "5"), W(Y + "d-modificato.jpg", "6")], 0);
+        Assert.Equal(4, m.Expected); // a, b, c, d (di cui c'è solo la versione modificata)
+    }
+
     [Fact]
     public void MissingParts_AndFolderDetection()
     {

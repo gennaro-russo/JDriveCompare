@@ -245,7 +245,11 @@ else
         return l;
     }
 
-    protected override void OnInitialized() => State.Changed += OnChanged;
+    protected override void OnInitialized()
+    {
+        State.Changed += OnChanged;
+        if (State.Preselect is { } pick) { _sel.UnionWith(pick); State.Preselect = null; }
+    }
     private void OnChanged() => InvokeAsync(StateHasChanged);
     public void Dispose() => State.Changed -= OnChanged;
 

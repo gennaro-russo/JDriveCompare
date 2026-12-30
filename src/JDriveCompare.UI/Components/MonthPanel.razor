@@ -1,47 +1,101 @@
 @inject AppState State
+@inject IJSRuntime Js
 <section class="card">
     <h2><span class="ms">calendar_month</span> Cosa puoi cancellare da Google Foto</h2>
-    @if (_unverified)
-    {
-        <p class="note"><span class="ms">warning</span> Il contenuto non è stato verificato del tutto: ripeti l'analisi con «Verifica il contenuto» prima di cancellare.</p>
-    }
-    <p>Mesi completi: <b>@Format.Count(_m.Count(Full)) di @Format.Count(_m.Count)</b>. In un mese completo ogni foto dell'esportazione è già su @Result.Destination.Source.DisplayName, fuori dagli zip.</p>
+    <p>Mesi pronti: <b>@Format.Count(_m.Count(Ready)) di @Format.Count(_m.Count(m => m.Month > 0))</b>. In un mese pronto ogni foto dell'esportazione è su @Result.Destination.Source.DisplayName, identica e fuori dagli zip.</p>
+    @if (Result.CheckedAt is { } at) { <p class="muted small">Ultimo controllo su @Result.Destination.Source.DisplayName: @Format.Date(at).</p> }
+    @if (Result.Notes.FirstOrDefault(n => n.StartsWith("Mancano")) is { } gap) { <p class="note err"><span class="ms">error</span> @gap</p> }
     <div class="list months">
         @foreach (var y in _m.GroupBy(m => m.Year))
         {
             <div class="month year"><b>@(y.Key == 0 ? "Senza data" : y.Key)</b><small class="muted">@Format.Count(y.Sum(m => m.Rows.Count)) file · @Format.Bytes(y.Sum(m => m.Bytes))</small></div>
             @foreach (var m in y)
             {
+                var done = State.Settings.Current.GoogleDone.TryGetValue(m.Key, out var when);
                 <div class="month">
-                    <span class="ms @(Full(m) ? "c-green" : "c-orange")">@(Full(m) ? "check_circle" : "pending")</span>
+                    <span class="ms @(m.Left == 0 ? "c-green" : "c-orange")">@(done ? "delete_sweep" : m.Left == 0 ? "check_circle" : "pending")</span>
                     <span class="grow">@Name(m)</span>
-                    <small class="muted">@Format.Count(m.Rows.Count) file · @Format.Bytes(m.Bytes)</small>
-                    @if (Full(m)) { <span class="lab">Completo</span> }
-                    else { <button class="btn" @onclick="() => OnPick.InvokeAsync(m.Rows.Where(r => !MonthReport.IsSafe(r)).ToList())">@Format.Count(m.Left) da sistemare</button> }
+                    <small class="muted nowrap">circa @Format.Count(m.Expected) foto e video</small>
+                    @if (m.Left > 0) { <button class="btn" disabled="@(State.IsBusy || !OnPick.HasDelegate)" @onclick="() => OnPick.InvokeAsync(m.Rows.Where(r => !MonthReport.IsSafe(r)).ToList())">@Format.Count(m.Left) da sistemare</button> }
+                    else if (done) { <span class="muted nowrap">cancellato il @when.ToLocalTime().ToString("dd/MM")</span><button class="btn icon flat" title="Non l'ho cancellato" @onclick="() => State.SetGoogleDone(m.Key, false)"><span class="ms">undo</span></button> }
+                    else if (m.Month > 0) { <button class="btn @(_open == m.Key ? "" : "primary")" disabled="@State.IsBusy" @onclick="() => Open(m)">@(_open == m.Key ? "Chiudi" : "Cancella…")</button> }
+                    else { <span class="lab">Al sicuro</span> }
                 </div>
+                @if (_open == m.Key)
+                {
+                    <div class="guide">
+                        @if (_busy) { <p><span class="spinner small"></span> Ricontrollo adesso su @Result.Destination.Source.DisplayName…</p> }
+                        else if (_fail != null) { <p class="err">@_fail</p> }
+                        else
+                        {
+                            <p><span class="ms c-green">verified</span> <b>Ricontrollato ora: tutte le foto di @Name(m) @m.Year sono su @Result.Destination.Source.DisplayName.</b></p>
+                            <p>In Google Foto dovresti selezionarne circa <b>@Format.Count(m.Expected)</b>. Se sono di più, fermati: qualcuna non era nell'esportazione.</p>
+                            <p class="muted small">Puoi farlo tu su photos.google.com, oppure copiare queste istruzioni per Claude in Chrome:</p>
+                            <textarea readonly rows="7">@Text(m)</textarea>
+                            <div class="row gap wrap">
+                                <button class="btn" @onclick="() => Copy(m)"><span class="ms">content_copy</span> @(_copied ? "Copiate" : "Copia istruzioni")</button>
+                                <a class="btn" href="https://photos.google.com/" target="_blank"><span class="ms">open_in_new</span> Apri Google Foto</a>
+                                <button class="btn primary" @onclick="() => Done(m)"><span class="ms">done</span> L'ho cancellato</button>
+                            </div>
+                        }
+                    </div>
+                }
             }
         }
     </div>
-    <p class="muted small">«Da sistemare» sceglie quei file nell'elenco: copiali o confrontali, poi il mese diventa completo. Vale solo per ciò che era in Google Foto il giorno dell'esportazione@(_last != null ? $": la foto più recente è del {_last:dd/MM/yyyy}" : ""). Le foto aggiunte dopo non sono state controllate.</p>
+    <p class="muted small">Vale solo per ciò che era in Google Foto il giorno dell'esportazione@(_last != null ? $": la foto più recente è del {_last:dd/MM/yyyy}" : ""). Prima di cancellare disattiva il backup sul telefono, e non svuotare subito il cestino.</p>
 </section>
 @code {
     [Parameter, EditorRequired] public SearchResult Result { get; set; } = null!;
     [Parameter] public EventCallback<List<MatchRow>> OnPick { get; set; }
     private List<MonthLine> _m = [];
     private DateTime? _last;
-    private bool _unverified;
-    private (SearchResult?, int, int) _seen;
-    private bool Full(MonthLine m) => m.Left == 0;
+    private (SearchResult?, int, int, DateTimeOffset?) _seen;
+    private string? _open, _fail;
+    private bool _busy, _copied;
+    private static bool Ready(MonthLine m) => m.Left == 0 && m.Month > 0;
 
     protected override void OnParametersSet()
     {
-        var key = (Result, Result.Rows.Count, Result.Rows.Count(MonthReport.IsSafe));
+        var key = (Result, Result.Rows.Count, Result.Rows.Count(MonthReport.IsSafe), Result.CheckedAt);
         if (_seen.Equals(key)) return;
         _seen = key;
         _m = MonthReport.Build(Result);
         _last = Result.Rows.Select(r => PhotoDates.Of(r.Source) is { Sure: true } d ? d.When : (DateTime?)null).Max();
-        _unverified = Result.Rows.Any(r => r.Status is MatchStatus.NameSizeDate or MatchStatus.NameSize or MatchStatus.RenamedSizeDate or MatchStatus.SizeOnly);
     }
+
+    private async Task Open(MonthLine m)
+    {
+        (_copied, _fail) = (false, null);
+        if (_open == m.Key) { _open = null; return; }
+        _open = m.Key;
+        // la conferma vale solo se è fresca: tra l'analisi e adesso qualcosa può essere cambiato
+        if (Result.CheckedAt is not { } at || DateTimeOffset.Now - at > TimeSpan.FromMinutes(10))
+        {
+            _busy = true;
+            var ok = await State.RecheckAsync();
+            _busy = false;
+            OnParametersSet();
+            if (!ok) _fail = "Non sono riuscito a ricontrollare: non cancellare questo mese. " + State.Error;
+        }
+        if (_fail == null && _m.FirstOrDefault(x => x.Key == m.Key) is not { Left: 0 }) _fail = "Dopo il controllo manca qualche foto su " + Result.Destination.Source.DisplayName + ": non cancellare questo mese. Premi di nuovo Avvia per copiarla.";
+    }
+
+    private static string Text(MonthLine m) =>
+        $"Su photos.google.com seleziona tutte le foto e i video di {Name(m)} {m.Year}, e solo quelli.\n" +
+        "Controlla che il primo e l'ultimo selezionati siano di quel mese.\n" +
+        $"Dimmi quanti elementi risultano selezionati e fermati: me ne aspetto circa {m.Expected}.\n" +
+        $"Se sono più di {m.Expected}, non cancellare nulla e dimmelo.\n" +
+        "Spostali nel cestino solo dopo il mio sì.\n" +
+        "Non svuotare mai il cestino e non toccare altri mesi.";
+
+    private async Task Copy(MonthLine m)
+    {
+        try { await Js.InvokeVoidAsync("navigator.clipboard.writeText", Text(m)); _copied = true; }
+        catch (JSException) { /* il testo si può selezionare a mano */ }
+    }
+
+    private void Done(MonthLine m) { _open = null; State.SetGoogleDone(m.Key, true); }
 
     private static string Name(MonthLine m) => m.Month == 0 ? "mese non noto" : System.Globalization.CultureInfo.GetCultureInfo("it-IT").DateTimeFormat.GetMonthName(m.Month);
 }

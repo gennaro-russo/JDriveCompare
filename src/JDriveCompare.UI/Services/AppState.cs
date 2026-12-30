@@ -8,7 +8,7 @@ namespace JDriveCompare.UI.Services;
 
 public enum JobKind { Cerca, Confronta, Doppioni }
 
-public enum JobPhase { Idle, Listing, AwaitingConfirm, Verifying, Deleting, Transferring, Organizing, Done, Failed, Cancelled }
+public enum JobPhase { Idle, Listing, AwaitingConfirm, Verifying, Deleting, Transferring, Organizing, Guided, Done, Failed, Cancelled }
 
 /// <summary>Stato condiviso dell'app: analisi in corso e ultimo risultato.</summary>
 public sealed class AppState
@@ -43,6 +43,70 @@ public sealed class AppState
             Phase = JobPhase.Done;
         }
         catch (Exception ex) { Error = "Non riesco ad aprire l'analisi salvata: " + ex.Message; }
+        Notify();
+    }
+
+    // ---------------------------------------------------------------- percorso guidato per Google Foto
+
+    /// <summary>File da trovare già scelti aprendo i Risultati.</summary>
+    public List<MatchRow>? Preselect { get; set; }
+    public FlowStep Step { get; private set; }
+    public FlowReport? Flow { get; private set; }
+
+    public async Task RunGoogleFlowAsync(Location src, Location dst, FlowOptions o)
+    {
+        if (IsBusy) return;
+        _cts = new CancellationTokenSource();
+        _engine = new CompareEngine(Net, _cacheDir);
+        Phase = JobPhase.Guided;
+        Log.Clear();
+        (Error, HashProgress, Result, LastDelete, LastTransfer, StartedAt) = (null, null, null, null, null, DateTimeOffset.Now);
+        var rep = Flow = new FlowReport();
+        Notify();
+        var flow = new GooglePhotosFlow(_engine, Net)
+        {
+            TempDir = Path.Combine(Path.GetTempPath(), "JDriveCompare", "copia"), CopyLogDir = TransferLogDir, JournalDir = JournalDir,
+            Prepare = r => { ApplyRules(r); _verdicts.Apply(r); },
+            Save = r => { Result = r; Persist(); },
+            IsProtected = p => IsProtected(dst.Source, [], p),
+            Step = s => { Step = s; HashProgress = null; Notify(); },
+        };
+        try
+        {
+            await Task.Run(() => flow.RunAsync(rep, src, dst, o, new Progress<string>(AddLog), Ticker(), _cts.Token));
+            Phase = JobPhase.Done;
+        }
+        catch (OperationCanceledException)
+        {
+            Error = "Interrotto. Quello che è già stato verificato, copiato o spostato resta: premi di nuovo Avvia per riprendere.";
+            Phase = Result != null ? JobPhase.Done : JobPhase.Cancelled;
+        }
+        catch (Exception ex) { Error = ex.Message; AddLog("Errore: " + ex.Message); Phase = Result != null ? JobPhase.Done : JobPhase.Failed; }
+        // senza il controllo finale il risultato non basta per cancellare
+        if (Result != null) { Result.PendingVerify = null; await Task.Run(Persist); }
+        Notify();
+    }
+
+    /// <summary>Rilegge OneDrive e conferma adesso che ogni foto ci sia. False se non è stato possibile.</summary>
+    public async Task<bool> RecheckAsync()
+    {
+        if (IsBusy || Result is not SearchResult r) return false;
+        _cts = new CancellationTokenSource();
+        (Phase, Step, Error, HashProgress) = (JobPhase.Guided, FlowStep.Check, null, null);
+        Notify();
+        bool ok = false;
+        try { await Task.Run(() => GooglePhotosFlow.CheckAsync(r, Net, new Progress<string>(AddLog), _cts.Token)); ok = true; await Task.Run(Persist); }
+        catch (OperationCanceledException) { Error = "Controllo interrotto."; }
+        catch (Exception ex) { Error = "Controllo non riuscito: " + ex.Message; }
+        Phase = JobPhase.Done;
+        Notify();
+        return ok;
+    }
+
+    public void SetGoogleDone(string month, bool done)
+    {
+        if (done) Settings.Current.GoogleDone[month] = DateTimeOffset.Now; else Settings.Current.GoogleDone.Remove(month);
+        try { Settings.Save(); } catch (IOException) { }
         Notify();
     }
 
@@ -230,7 +294,7 @@ public sealed class AppState
     /// <summary>Analisi salvata da ripetere: la pagina Analisi la prende e la avvia.</summary>
     public SavedJob? Repeat { get; set; }
 
-    public bool IsBusy => Phase is JobPhase.Listing or JobPhase.Verifying or JobPhase.Deleting or JobPhase.Transferring or JobPhase.Organizing;
+    public bool IsBusy => Phase is JobPhase.Listing or JobPhase.Verifying or JobPhase.Deleting or JobPhase.Transferring or JobPhase.Organizing or JobPhase.Guided;
     public event Action? Changed;
 
     private void Notify() => Changed?.Invoke();
